@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PhoneBrowser V4 · 已有代理抽屉与卡片重排打板</title>
+<style>
+  @font-face {
+    font-family: 'AtelierSerif';
+    src: local('Noto Serif Bold'), url('file:///C:/Windows/Fonts/NotoSerif-Bold.ttf');
+    font-weight: 700;
+  }
+  @font-face {
+    font-family: 'AtelierSerifSC';
+    src: url('file:///C:/Windows/Fonts/NotoSerifSC-VF.ttf');
+    font-weight: 400 800;
+  }
+  @font-face {
+    font-family: 'AtelierSans';
+    src: url('file:///C:/Windows/Fonts/NotoSansSC-VF.ttf');
+    font-weight: 300 800;
+  }
+  @font-face {
+    font-family: 'AtelierMono';
+    src: url('file:///C:/Windows/Fonts/CascadiaMono.ttf');
+    font-weight: 400 700;
+  }
+
+  :root {
+    --paper: #FFFFFF;
+    --alabaster: #FAFAFA;
+    --warm-sand: #F6F4F0;
+    --board-bg: #F2F2EF;
+    --ink: #171717;
+    --ink2: #525252;
+    --ink3: #8C8C8C;
+    --line: #E8E8E8;
+    --line-soft: #F1F1F1;
+    --crosshair: #BDBDBD;
+    --sky: #2563EB;
+    --sky-dark: #1D4ED8;
+    --sky-soft: rgba(37, 99, 235, 0.085);
+    --sky-border: rgba(37, 99, 235, 0.24);
+    --emerald: #10B981;
+    --emerald-soft: rgba(16, 185, 129, 0.11);
+    --emerald-border: rgba(16, 185, 129, 0.28);
+    --emerald-text: #047857;
+    --amber: #EA580C;
+    --amber-soft: rgba(234, 88, 12, 0.10);
+    --amber-text: #B45309;
+    --rose: #E11D48;
+    --rose-soft: #FFF4F5;
+    --rose-border: #FECDD3;
+    --seg-bg: #F3F3F5;
+
+    --serif: 'AtelierSerif', 'AtelierSerifSC', 'Georgia', serif;
+    --sans: 'AtelierSans', 'Segoe UI', sans-serif;
+    --mono: 'AtelierMono', 'Consolas', monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background: var(--board-bg);
+    font-family: var(--sans);
+    color: var(--ink);
+    overflow: hidden;
+  }
+
+  /* ===== EXHIBITION BOARD (3 x 390px screens) ===== */
+  .board {
+    width: 1346px;
+    padding: 34px 48px 34px;
+    background: var(--board-bg);
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+
+  .board-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #E2E2DE;
+    position: relative;
+  }
+  .board-header::before, .board-header::after {
+    content: '+';
+    position: absolute;
+    bottom: -9px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: #B4B4B0;
+    line-height: 1;
+  }
+  .board-header::before { left: -3px; }
+  .board-header::after { right: -3px; }
+
+  .bh-kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 1.4px;
+    color: var(--ink3);
+    text-transform: uppercase;
+    margin-bottom: 5px;
+  }
+  .bh-title {
+    font-family: var(--serif);
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .bh-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    background: var(--ink);
+    color: #FFF;
+    padding: 3px 8px;
+    border-radius: 6px;
+  }
+  .bh-meta { display: flex; align-items: center; gap: 8px; }
+  .bh-pill {
+    font-size: 11.5px;
+    color: var(--ink2);
+    background: #FFFFFF;
+    border: 1px solid #E4E4E0;
+    padding: 4.5px 11px;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+
+  .phones-row {
+    display: flex;
+    gap: 40px;
+    align-items: flex-start;
+  }
+
+  .phone-col {
+    width: 390px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    flex-shrink: 0;
+  }
+
+  .phone-caption {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0 4px;
+  }
+  .pc-main {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .pc-badge {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink2);
+    background: #E6E6E2;
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  .pc-badge.accent {
+    background: var(--sky-soft);
+    color: var(--sky);
+    border: 1px solid var(--sky-border);
+  }
+  .pc-badge.emerald {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+  }
+  .pc-sub {
+    font-size: 11.5px;
+    color: var(--ink3);
+    font-weight: 500;
+  }
+
+  /* ===== PHONE SHELL (390 x 868) ===== */
+  .phone {
+    width: 390px;
+    height: 868px;
+    background: var(--paper);
+    border-radius: 36px;
+    border: 3px solid #1E1E20;
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.06),
+      0 22px 46px -18px rgba(0, 0, 0, 0.16),
+      0 4px 12px -4px rgba(0, 0, 0, 0.06);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .status-bar {
+    height: 36px;
+    padding: 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    position: relative;
+    background: var(--paper);
+    z-index: 15;
+  }
+  .sb-time { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .sb-camera {
+    width: 11px; height: 11px; border-radius: 50%; background: #1C1C1E;
+    position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+  }
+  .sb-icons { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+
+  .gesture-bar {
+    position: absolute;
+    bottom: 7px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 108px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(23, 23, 23, 0.20);
+    z-index: 90;
+  }
+
+  .screen-body {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+  }
+
+  /* ===== SHARED COMPONENTS ===== */
+  .diamond {
+    display: inline-block; width: 6px; height: 6px; transform: rotate(45deg); flex-shrink: 0;
+  }
+  .diamond.sm { width: 5px; height: 5px; }
+  .diamond.emerald { background: var(--emerald); }
+  .diamond.sky { background: var(--sky); }
+  .diamond.rose { background: var(--rose); }
+  .diamond.muted { background: var(--ink3); }
+
+  .crosshair-wrap { position: relative; }
+  .ch-tick { position: absolute; width: 8px; height: 8px; pointer-events: none; z-index: 5; }
+  .ch-tick::before, .ch-tick::after { content: ''; position: absolute; background: var(--crosshair); }
+  .ch-tick::before { width: 8px; height: 1px; top: 3.5px; left: 0; }
+  .ch-tick::after { width: 1px; height: 8px; left: 3.5px; top: 0; }
+  .ch-tl { top: -4px; left: -4px; }
+  .ch-tr { top: -4px; right: -4px; }
+  .ch-bl { bottom: -4px; left: -4px; }
+  .ch-br { bottom: -4px; right: -4px; }
+
+  .editor-topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px 16px 8px; background: var(--paper); flex-shrink: 0;
+  }
+  .editor-title { font-family: var(--serif); font-size: 17px; font-weight: 700; }
+  .back-btn { display: inline-flex; align-items: center; gap: 2px; font-size: 13.5px; font-weight: 500; }
+
+  .circle-icon-btn {
+    width: 32px; height: 32px; border-radius: 50%;
+    background: var(--alabaster); border: 1px solid var(--line);
+    display: inline-flex; align-items: center; justify-content: center; color: var(--ink);
+    flex-shrink: 0;
+  }
+
+  .btn-primary {
+    background: var(--ink); color: #FFF; font-size: 12.5px; font-weight: 500;
+    border-radius: 999px; padding: 6.5px 14px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    white-space: nowrap;
+  }
+  .btn-secondary {
+    background: var(--paper); color: var(--ink); border: 1px solid var(--line);
+    font-size: 12px; font-weight: 500; border-radius: 999px; padding: 6px 12px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    white-space: nowrap;
+  }
+  .btn-secondary.dark-rim { border-color: #CFCFCB; font-weight: 600; }
+  .btn-sky-soft {
+    background: var(--sky-soft); border: 1px solid var(--sky-border); color: var(--sky);
+    border-radius: 10px; padding: 8.5px 12px; font-size: 12.5px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    white-space: nowrap;
+  }
+  .btn-sky-soft.pill { border-radius: 999px; padding: 5.5px 11px; font-size: 11.5px; width: auto; }
+
+  .seg-bar {
+    display: flex; height: 38px; background: var(--seg-bg);
+    border: 1px solid var(--line-soft); border-radius: 11.5px; padding: 3px;
+  }
+  .seg-item {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 12.5px; color: var(--ink2); border-radius: 8.5px;
+  }
+  .seg-item.active {
+    background: var(--paper); color: var(--ink); font-weight: 600;
+    box-shadow: 0 1.5px 3.5px rgba(0,0,0,0.08);
+  }
+
+  .swiss-card {
+    background: var(--paper); border: 1px solid var(--line);
+    border-radius: 15px; overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.025);
+  }
+  .inset-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 14px; gap: 8px; min-height: 41px;
+  }
+  .inset-divider { height: 1px; background: var(--line-soft); margin-left: 14px; }
+  .group-header {
+    font-size: 11.5px; font-weight: 500; color: var(--ink3);
+    padding-left: 4px; margin-bottom: 5px;
+  }
+
+  .hatch-divider {
+    width: 100%; height: 11px;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    background-image: repeating-linear-gradient(
+      -45deg, rgba(23,23,23,0.045) 0px, rgba(23,23,23,0.045) 1px, transparent 1px, transparent 8px
+    );
+    position: relative;
+  }
+  .hatch-divider::before, .hatch-divider::after {
+    content: '+'; position: absolute; top: -8px; font-family: var(--mono); font-size: 11px; color: var(--crosshair);
+  }
+  .hatch-divider::before { left: 15px; }
+  .hatch-divider::after { right: 15px; }
+
+  .ios-switch {
+    width: 42px; height: 24px; border-radius: 999px; background: #E2E2E6; position: relative; flex-shrink: 0;
+  }
+  .ios-switch::after {
+    content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px;
+    border-radius: 50%; background: #FFF; box-shadow: 0 1.5px 3px rgba(0,0,0,0.16);
+  }
+  .ios-switch.on { background: var(--sky); }
+  .ios-switch.on::after { left: 20px; }
+
+  /* ===== COUNTRY FLAG BADGE (40x40dp) ===== */
+  .flag-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex-shrink: 0;
+    color: var(--ink2);
+  }
+  .flag-badge.sm { width: 36px; height: 36px; border-radius: 10px; }
+  .flag-badge .dot-wrap {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--paper);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ===== SHEET OVERLAY ===== */
+  .bg-receded {
+    transform: scale(0.978) translateY(2px);
+    transform-origin: top center;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sheet-scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(23, 23, 23, 0.36);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .vertex-sheet {
+    background: var(--paper);
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
+    box-shadow: 0 -12px 40px -8px rgba(0, 0, 0, 0.16);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .sheet-top {
+    padding: 10px 18px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sheet-handle {
+    width: 38px; height: 4px; border-radius: 99px; background: #DCDCD8; margin: 0 auto 1px;
+  }
+  .sheet-header {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sheet-title-wrap { display: flex; align-items: baseline; gap: 8px; }
+  .sheet-title { font-family: var(--serif); font-size: 19px; font-weight: 700; letter-spacing: -0.35px; }
+  .sheet-count {
+    font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink3);
+    background: var(--alabaster); border: 1px solid var(--line);
+    padding: 1.5px 7px; border-radius: 999px;
+  }
+
+  .sheet-search {
+    height: 40px;
+    border-radius: 12px;
+    background: var(--warm-sand);
+    border: 1px solid #EAE7E1;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ink3);
+  }
+
+  .sheet-arch-line {
+    height: 1px; background: var(--line); position: relative; flex-shrink: 0;
+  }
+  .sheet-arch-line::before, .sheet-arch-line::after {
+    content: '+'; position: absolute; top: -8px; font-family: var(--mono); font-size: 11px; color: var(--crosshair);
+  }
+  .sheet-arch-line::before { left: 15px; }
+  .sheet-arch-line::after { right: 15px; }
+
+  .sheet-list {
+    padding: 12px 18px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .sheet-footer {
+    padding: 10px 18px 23px;
+    border-top: 1px solid var(--line-soft);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+  }
+
+  /* ===== TWO-TIER STRUCTURED PROXY NODE CARD (HERO REDESIGN!) ===== */
+  .node-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.025);
+  }
+  .node-card.selected {
+    background: #FBFAF8;
+    border: 1.25px solid var(--ink);
+    box-shadow: 0 4px 14px -6px rgba(23, 23, 23, 0.12);
+  }
+  .node-card.error {
+    border-color: var(--rose-border);
+    background: #FFFDFE;
+  }
+
+  .nc-top {
+    padding: 11px 12px 10px;
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+  }
+  .nc-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .nc-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+  .nc-country {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nc-mid-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .nc-ip-val {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+  .nc-gw-line {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--ink3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .micro-tag {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--ink2);
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    padding: 1.5px 5.5px;
+    border-radius: 5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .micro-tag.dyn {
+    font-family: var(--sans);
+    color: var(--sky);
+    background: var(--sky-soft);
+    border-color: var(--sky-border);
+  }
+
+  /* Latency / Status Pills */
+  .lat-pill {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3.5px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .lat-pill.ok {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+  }
+  .lat-pill.wait {
+    font-family: var(--sans);
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    color: var(--ink3);
+  }
+  .lat-pill.err {
+    font-family: var(--sans);
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--rose-soft);
+    border: 1px solid var(--rose-border);
+    color: var(--rose);
+  }
+
+  /* Bottom Action Tier */
+  .nc-actions {
+    border-top: 1px solid var(--line-soft);
+    padding: 8px 12px;
+    background: rgba(250, 250, 250, 0.65);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .node-card.selected .nc-actions {
+    background: rgba(246, 244, 240, 0.55);
+  }
+  .nc-act-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .act-chip {
+    height: 29px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    color: var(--ink2);
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .act-chip.icon-only {
+    width: 29px;
+    padding: 0;
+    justify-content: center;
+    color: var(--ink3);
+  }
+  .act-select {
+    height: 29px;
+    padding: 0 13px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .act-select.chosen {
+    background: var(--ink);
+    color: #FFFFFF;
+  }
+  .act-select.idle {
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid #C8C8C4;
+  }
+
+  /* Quick Switch Option Card (Screen 7C) */
+  .switch-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 10.5px 12px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .switch-card.selected {
+    background: #FBFAF8;
+    border: 1.25px solid var(--ink);
+  }
+  .switch-card.error {
+    border-color: var(--rose-border);
+    background: #FFFDFE;
+  }
+  .check-circle {
+    width: 21px; height: 21px; border-radius: 50%;
+    border: 1.2px solid #D8D8D4;
+    display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0; color: transparent;
+  }
+  .check-circle.checked {
+    background: var(--ink); border-color: var(--ink); color: #FFF;
+  }
+
+  .verify-strip {
+    background: var(--emerald-soft);
+    border: 1px solid var(--emerald-border);
+    border-radius: 10px;
+    padding: 8px 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--emerald-text);
+  }
+
+  /* Board Footer */
+  .board-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 12px;
+    border-top: 1px solid #E2E2DE;
+    font-size: 11.5px;
+    color: var(--ink2);
+    gap: 16px;
+  }
+  .bf-items { display: flex; gap: 20px; align-items: center; flex: 1; min-width: 0; }
+  .bf-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .bf-key { font-weight: 700; color: var(--ink); white-space: nowrap; flex-shrink: 0; }
+
+  /* SVG helpers */
+  svg.ico {
+    width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.85;
+    fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
+  }
+  svg.ico.s13 { width: 13px; height: 13px; }
+  svg.ico.s14 { width: 14px; height: 14px; }
+  svg.ico.s16 { width: 16px; height: 16px; }
+  svg.ico.s18 { width: 18px; height: 18px; }
+  .flag-svg {
+    display: block; border-radius: 3px; overflow: hidden; flex-shrink: 0;
+    box-shadow: 0 0 0 0.5px rgba(0,0,0,0.10);
+  }
+</style>
+</head>
+<body>
+
+<section class="board">
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · PROXY LIBRARY CARD REDESIGN</div>
+      <div class="bh-title">
+        <span class="bh-num">07</span>
+        已有代理抽屉与结构化节点卡重排：国旗国家一目了然 · 零截断双层布局
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">上下分层告别单行硬挤</span>
+      <span class="bh-pill">中文国家 + 城市 + 完整 IP 网关</span>
+      <span class="bh-pill">全部基于真实字段</span>
+    </div>
+  </div>
+
+  <div class="phones-row" id="b7-row"></div>
+
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond emerald"></span><span class="bf-key">痛点根治</span><span>上下双层卡（上：国旗+国家+IP/网关+延迟；下：换IP/测速/删除/选用），彻底消除单行截断</span></div>
+      <div class="bf-item"><span class="diamond sky"></span><span class="bf-key">智能识别</span><span>支持按中文国家/IP/域名搜；未测速可从账密推断地区</span></div>
+    </div>
+    <span style="font-family:var(--mono);font-size:11px;color:var(--ink3);white-space:nowrap;">BOARD 7</span>
+  </div>
+</section>
+
+<script>
+const ICONS = {
+  back: `<svg class="ico s15" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>`,
+  dice: `<svg class="ico s15" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3.5"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/></svg>`,
+  close: `<svg class="ico s14" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  search: `<svg class="ico s14" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+  check: `<svg class="ico s13" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`,
+  plus: `<svg class="ico s14" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  chevR: `<svg class="ico s14" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>`,
+  chevD: `<svg class="ico s14" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>`,
+  paste: `<svg class="ico s14" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>`,
+  sync: `<svg class="ico s13" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
+  trash: `<svg class="ico s13" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`,
+  radar: `<svg class="ico s14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 9 9"/><path d="M12 12l5-5"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg>`,
+  globe: `<svg class="ico s18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a13 13 0 0 1 0 18a13 13 0 0 1 0-18"/></svg>`,
+};
+
+function flagSVG(code, w = 22, h = 15) {
+  const flags = {
+    TR: `<rect width="24" height="17" fill="#E30A17"/>
+         <circle cx="9.2" cy="8.5" r="4.2" fill="#FFF"/><circle cx="10.4" cy="8.5" r="3.35" fill="#E30A17"/>
+         <polygon points="15.2,6.4 15.8,8 17.5,8 16.1,9 16.6,10.6 15.2,9.6 13.8,10.6 14.3,9 12.9,8 14.6,8" fill="#FFF"/>`,
+    US: `<rect width="24" height="17" fill="#FFF"/>
+         <rect y="0" width="24" height="1.35" fill="#B22234"/><rect y="2.65" width="24" height="1.35" fill="#B22234"/>
+         <rect y="5.3" width="24" height="1.35" fill="#B22234"/><rect y="7.95" width="24" height="1.35" fill="#B22234"/>
+         <rect y="10.6" width="24" height="1.35" fill="#B22234"/><rect y="13.25" width="24" height="1.35" fill="#B22234"/>
+         <rect y="15.65" width="24" height="1.35" fill="#B22234"/><rect width="10.5" height="9.2" fill="#3C3B6E"/>
+         <g fill="#FFF"><circle cx="2.2" cy="2.2" r="0.55"/><circle cx="5.2" cy="2.2" r="0.55"/><circle cx="8.2" cy="2.2" r="0.55"/>
+         <circle cx="3.7" cy="4.6" r="0.55"/><circle cx="6.7" cy="4.6" r="0.55"/>
+         <circle cx="2.2" cy="7" r="0.55"/><circle cx="5.2" cy="7" r="0.55"/><circle cx="8.2" cy="7" r="0.55"/></g>`,
+    JP: `<rect width="24" height="17" fill="#FFF"/><circle cx="12" cy="8.5" r="4.6" fill="#BC002D"/>`,
+  };
+  if (!code) return ICONS.globe;
+  return `<svg class="flag-svg" width="${w}" height="${h}" viewBox="0 0 24 17">${flags[code]}</svg>`;
+}
+
+function flagBadge(code, dotCls, sm = false) {
+  return `
+    <div class="flag-badge ${sm ? 'sm' : ''}">
+      ${flagSVG(code, sm ? 20 : 22, sm ? 14 : 15)}
+      ${dotCls ? `<span class="dot-wrap"><span class="diamond sm ${dotCls}"></span></span>` : ''}
+    </div>`;
+}
+
+function statusBar() {
+  return `
+    <div class="status-bar">
+      <span class="sb-time">9:41</span>
+      <span class="sb-camera"></span>
+      <div class="sb-icons">
+        <svg width="14" height="11" viewBox="0 0 16 12" fill="currentColor">
+          <rect x="0" y="8" width="2.4" height="4" rx="0.6"/><rect x="4" y="5.5" width="2.4" height="6.5" rx="0.6"/>
+          <rect x="8" y="3" width="2.4" height="9" rx="0.6"/><rect x="12" y="0.5" width="2.4" height="11.5" rx="0.6"/>
+        </svg>
+        <svg width="14" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7a5.6 5.6 0 0 1 7.6 0"/><circle cx="8" cy="10" r="1.1" fill="currentColor" stroke="none"/>
+        </svg>
+        <svg width="20" height="11" viewBox="0 0 24 12" fill="none">
+          <rect x="0.8" y="1" width="19.4" height="10" rx="2.6" stroke="currentColor" stroke-width="1.4"/>
+          <rect x="2.6" y="2.8" width="13.5" height="6.4" rx="1.2" fill="currentColor"/>
+          <rect x="21.2" y="3.8" width="1.8" height="4.4" rx="0.8" fill="currentColor"/>
+        </svg>
+      </div>
+    </div>`;
+}
+
+function crosshairsHTML() {
+  return `<span class="ch-tick ch-tl"></span><span class="ch-tick ch-tr"></span><span class="ch-tick ch-bl"></span><span class="ch-tick ch-br"></span>`;
+}
+
+function phoneShell(badge, badgeCls, title, sub, innerHTML) {
+  return `
+    <div class="phone-col">
+      <div class="phone-caption">
+        <span class="pc-main"><span class="pc-badge ${badgeCls}">${badge}</span>${title}</span>
+        <span class="pc-sub">${sub}</span>
+      </div>
+      <div class="phone">
+        ${statusBar()}
+        <div class="screen-body">${innerHTML}</div>
+        <div class="gesture-bar"></div>
+      </div>
+    </div>`;
+}
+
+// ==================== SHARED EDITOR PROXY FORM (SCREEN 7B & BACKDROP) ====================
+function renderEditorProxyPool(receded = false) {
+  const tabs = ['基础', '代理', '账号', '指纹', '偏好'];
+  return `
+    <div class="${receded ? 'bg-receded' : ''}" style="display:flex;flex-direction:column;height:100%;">
+      <div class="editor-topbar">
+        <span class="back-btn">${ICONS.back}返回</span>
+        <span class="editor-title">创建窗口</span>
+        <div style="display:flex;align-items:center;gap:7px;">
+          <span class="circle-icon-btn">${ICONS.dice}</span>
+          <span class="btn-primary">创建</span>
+        </div>
+      </div>
+
+      <div style="padding:3px 18px 0;display:flex;flex-direction:column;gap:11px;">
+        <!-- Roxy Summary Card -->
+        <div class="crosshair-wrap">
+          ${crosshairsHTML()}
+          <div class="swiss-card" style="border-radius:14px;padding:10px 13px;display:flex;align-items:center;justify-content:space-between;">
+            <span style="display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:500;">
+              <span class="diamond emerald"></span>Pixel 6a | TR 已有代理 | 纯净零Hook
+            </span>
+            <span style="color:var(--ink3);display:inline-flex;">${ICONS.chevD}</span>
+          </div>
+        </div>
+
+        <!-- 5-Segment Bar -->
+        <div class="seg-bar">
+          ${tabs.map((t, i) => `<div class="seg-item ${i === 1 ? 'active' : ''}">${t}</div>`).join('')}
+        </div>
+
+        <!-- 3-Segment Proxy Mode -->
+        <div class="seg-bar" style="height:36px;">
+          <div class="seg-item">直连</div>
+          <div class="seg-item">自定义</div>
+          <div class="seg-item active">已有代理</div>
+        </div>
+
+        <!-- Bound Proxy Node Structured Card -->
+        <div class="swiss-card">
+          <!-- Hero Selected Node Preview -->
+          <div style="padding:12px 13px;display:flex;align-items:flex-start;gap:11px;background:#FCFCFB;">
+            ${flagBadge('TR', 'emerald')}
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span style="font-size:14px;font-weight:700;color:var(--ink);white-space:nowrap;">土耳其 · Istanbul</span>
+                <span class="btn-sky-soft pill" style="padding:4px 10px;font-size:11px;">管理/导入</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <span class="micro-tag">SOCKS5</span>
+                <span class="micro-tag dyn">动态</span>
+                <span style="font-family:var(--mono);font-size:11.5px;color:var(--emerald-text);font-weight:600;">78.173.58.116 · 268ms</span>
+              </div>
+              <div style="font-family:var(--mono);font-size:10.5px;color:var(--ink3);">
+                us.arxlabs.io:3010
+              </div>
+            </div>
+          </div>
+
+          <div class="inset-divider"></div>
+          <div class="inset-row">
+            <span style="font-size:13px;color:var(--ink2);font-weight:500;">切换节点</span>
+            <span style="font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+              ${flagSVG('TR', 18, 13)}土耳其 · Istanbul
+              <span style="color:var(--ink3);display:inline-flex;">${ICONS.chevR}</span>
+            </span>
+          </div>
+
+          <div class="inset-divider"></div>
+          <div class="inset-row">
+            <span style="font-size:13px;color:var(--ink2);font-weight:500;">查询渠道</span>
+            <span style="font-family:var(--mono);font-size:12.5px;font-weight:500;display:inline-flex;align-items:center;gap:3px;">
+              ipwho.is <span style="color:var(--ink3);display:inline-flex;">${ICONS.chevR}</span>
+            </span>
+          </div>
+
+          <div style="padding:9px 14px 13px;display:flex;flex-direction:column;gap:8px;">
+            <div class="btn-sky-soft">${ICONS.radar}检查代理</div>
+            <div class="verify-strip">
+              <span style="display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;font-weight:500;">
+                <span class="diamond emerald"></span>78.173.58.116 · 土耳其 · Istanbul
+              </span>
+              <span style="font-family:var(--mono);font-weight:700;">268ms</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hatch-divider" style="margin:14px 0 12px;"></div>
+
+      <div style="padding:0 18px;">
+        <div class="group-header">防泄漏保护</div>
+        <div class="swiss-card">
+          <div class="inset-row">
+            <div>
+              <div style="font-size:13.5px;font-weight:500;">断网熔断</div>
+              <div style="font-size:11px;color:var(--ink3);margin-top:1px;">代理失效不走直连</div>
+            </div>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row">
+            <span style="font-size:13.5px;font-weight:500;">远端 DNS</span>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row">
+            <span style="font-size:13.5px;font-weight:500;">禁用 QUIC</span>
+            <div class="ios-switch on"></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ==================== SCREEN 7A: NEW PROXY LIBRARY SHEET ====================
+function screen7A_ProxyLibrarySheet() {
+  return `
+    ${renderEditorProxyPool(true)}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet" style="height:648px;">
+        <div class="sheet-top">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <div class="sheet-title-wrap">
+              <span class="sheet-title">已有代理</span>
+              <span class="sheet-count">3</span>
+            </div>
+            <span class="circle-icon-btn">${ICONS.close}</span>
+          </div>
+
+          <!-- Dual Quick Import Buttons -->
+          <div style="display:flex;gap:8px;">
+            <span class="btn-secondary" style="flex:1;padding:7.5px 10px;">${ICONS.paste}粘贴剪贴板</span>
+            <span class="btn-primary" style="flex:1;padding:7.5px 10px;">${ICONS.plus}批量粘贴账密</span>
+          </div>
+
+          <!-- Compact Search Bar -->
+          <div class="sheet-search">
+            ${ICONS.search}
+            <span>搜国家、IP 或域名</span>
+          </div>
+        </div>
+
+        <div class="sheet-arch-line"></div>
+
+        <!-- Structured Two-Tier Node Cards -->
+        <div class="sheet-list">
+          <!-- CARD 1: Selected + Online + Dynamic (Turkey) -->
+          <div class="node-card selected">
+            <div class="nc-top">
+              ${flagBadge('TR', 'emerald')}
+              <div class="nc-info">
+                <div class="nc-head-row">
+                  <span class="nc-country">土耳其 · Istanbul</span>
+                  <span class="lat-pill ok">268ms</span>
+                </div>
+                <div class="nc-mid-row">
+                  <span class="micro-tag">SOCKS5</span>
+                  <span class="micro-tag dyn">动态</span>
+                  <span class="nc-ip-val">78.173.58.116</span>
+                </div>
+                <div class="nc-gw-line">us.arxlabs.io:3010</div>
+              </div>
+            </div>
+            <div class="nc-actions">
+              <div class="nc-act-left">
+                <span class="act-chip">${ICONS.sync}换IP</span>
+                <span class="act-chip">测速</span>
+                <span class="act-chip icon-only">${ICONS.trash}</span>
+              </div>
+              <span class="act-select chosen">${ICONS.check}已选用</span>
+            </div>
+          </div>
+
+          <!-- CARD 2: Unselected + Online + Dynamic (US) -->
+          <div class="node-card">
+            <div class="nc-top">
+              ${flagBadge('US', 'emerald')}
+              <div class="nc-info">
+                <div class="nc-head-row">
+                  <span class="nc-country">美国 · Los Angeles</span>
+                  <span class="lat-pill ok">184ms</span>
+                </div>
+                <div class="nc-mid-row">
+                  <span class="micro-tag">SOCKS5</span>
+                  <span class="micro-tag dyn">动态</span>
+                  <span class="nc-ip-val">198.200.49.129</span>
+                </div>
+                <div class="nc-gw-line">us.arxlabs.io:3010</div>
+              </div>
+            </div>
+            <div class="nc-actions">
+              <div class="nc-act-left">
+                <span class="act-chip">${ICONS.sync}换IP</span>
+                <span class="act-chip">测速</span>
+                <span class="act-chip icon-only">${ICONS.trash}</span>
+              </div>
+              <span class="act-select idle">选用</span>
+            </div>
+          </div>
+
+          <!-- CARD 3: Newly Pasted Pending Test (Inferred JP from -region-JP-) -->
+          <div class="node-card">
+            <div class="nc-top">
+              ${flagBadge('JP', 'muted')}
+              <div class="nc-info">
+                <div class="nc-head-row">
+                  <span class="nc-country">日本 · 待测速</span>
+                  <span class="lat-pill wait">待测速</span>
+                </div>
+                <div class="nc-mid-row">
+                  <span class="micro-tag">HTTP</span>
+                  <span class="micro-tag dyn">动态</span>
+                  <span class="nc-ip-val" style="color:var(--ink3);font-weight:500;">账密推断地区</span>
+                </div>
+                <div class="nc-gw-line">jp.arxlabs.io:3010</div>
+              </div>
+            </div>
+            <div class="nc-actions">
+              <div class="nc-act-left">
+                <span class="act-chip">${ICONS.sync}换IP</span>
+                <span class="act-chip" style="border-color:var(--sky-border);color:var(--sky);background:var(--sky-soft);">测速</span>
+                <span class="act-chip icon-only">${ICONS.trash}</span>
+              </div>
+              <span class="act-select idle">选用</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet-footer">
+          <span style="color:var(--ink3);">支持账密与动态会话换IP</span>
+          <span style="color:var(--sky);font-weight:600;">全量测速</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ==================== SCREEN 7C: QUICK NODE SWITCHER DRAWER ====================
+function screen7C_QuickSwitchSheet() {
+  return `
+    ${renderEditorProxyPool(true)}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet" style="height:598px;">
+        <div class="sheet-top">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <div class="sheet-title-wrap">
+              <span class="sheet-title">切换节点</span>
+              <span class="sheet-count">4</span>
+            </div>
+            <span class="circle-icon-btn">${ICONS.close}</span>
+          </div>
+          <div class="sheet-search">
+            ${ICONS.search}
+            <span>搜国家、IP 或域名</span>
+          </div>
+        </div>
+
+        <div class="sheet-arch-line"></div>
+
+        <div class="sheet-list" style="gap:8.5px;">
+          <!-- 1. Selected Online Turkey -->
+          <div class="switch-card selected" style="align-items:flex-start;">
+            ${flagBadge('TR', 'emerald', true)}
+            <div class="nc-info">
+              <div class="nc-head-row">
+                <span class="nc-country" style="font-size:13.5px;">土耳其 · Istanbul</span>
+                <span class="lat-pill ok">268ms</span>
+              </div>
+              <div class="nc-mid-row">
+                <span class="micro-tag">SOCKS5</span>
+                <span class="micro-tag dyn">动态</span>
+                <span class="nc-ip-val">78.173.58.116</span>
+              </div>
+              <div class="nc-gw-line">us.arxlabs.io:3010</div>
+            </div>
+            <span class="check-circle checked" style="margin-top:8px;">${ICONS.check}</span>
+          </div>
+
+          <!-- 2. Online US -->
+          <div class="switch-card" style="align-items:flex-start;">
+            ${flagBadge('US', 'emerald', true)}
+            <div class="nc-info">
+              <div class="nc-head-row">
+                <span class="nc-country" style="font-size:13.5px;">美国 · Los Angeles</span>
+                <span class="lat-pill ok">184ms</span>
+              </div>
+              <div class="nc-mid-row">
+                <span class="micro-tag">SOCKS5</span>
+                <span class="nc-ip-val">198.200.49.129</span>
+              </div>
+              <div class="nc-gw-line">us.arxlabs.io:3010</div>
+            </div>
+            <span class="check-circle" style="margin-top:8px;">${ICONS.check}</span>
+          </div>
+
+          <!-- 3. Pending JP -->
+          <div class="switch-card" style="align-items:flex-start;">
+            ${flagBadge('JP', 'muted', true)}
+            <div class="nc-info">
+              <div class="nc-head-row">
+                <span class="nc-country" style="font-size:13.5px;">日本 · 待测速</span>
+                <span class="lat-pill wait">待测速</span>
+              </div>
+              <div class="nc-mid-row">
+                <span class="micro-tag">HTTP</span>
+                <span class="nc-ip-val" style="color:var(--ink3);font-weight:500;">账密推断地区</span>
+              </div>
+              <div class="nc-gw-line">jp.arxlabs.io:3010</div>
+            </div>
+            <span class="check-circle" style="margin-top:8px;">${ICONS.check}</span>
+          </div>
+
+          <!-- 4. Unknown / Error Timeout Node -->
+          <div class="switch-card error" style="align-items:flex-start;">
+            ${flagBadge(null, 'rose', true)}
+            <div class="nc-info">
+              <div class="nc-head-row">
+                <span class="nc-country" style="font-size:13.5px;color:var(--rose);">未知地区 · 异常</span>
+                <span class="lat-pill err">超时</span>
+              </div>
+              <div class="nc-mid-row">
+                <span class="micro-tag">SOCKS5</span>
+                <span class="nc-ip-val" style="color:var(--rose);font-weight:500;">连接超时</span>
+              </div>
+              <div class="nc-gw-line" style="color:rgba(225,29,72,0.75);">45.77.12.9:1080</div>
+            </div>
+            <span class="check-circle" style="margin-top:8px;">${ICONS.check}</span>
+          </div>
+        </div>
+
+        <div class="sheet-footer">
+          <span style="color:var(--ink3);display:inline-flex;align-items:center;gap:5px;">
+            <span class="diamond emerald sm"></span>点选即绑定此窗口
+          </span>
+          <span style="color:var(--sky);font-weight:600;display:inline-flex;align-items:center;gap:2px;">管理/导入${ICONS.chevR}</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+document.getElementById('b7-row').innerHTML = [
+  phoneShell('7A', 'accent', '已有代理管理抽屉', '上下分层卡 · 信息零截断', screen7A_ProxyLibrarySheet()),
+  phoneShell('7B', 'emerald', '代理页 · 已有代理回显态', '国旗 + 中文国家 + 完整 IP', renderEditorProxyPool(false)),
+  phoneShell('7C', '', '切换节点快捷抽屉', '含在线 / 待测 / 超时 4 态', screen7C_QuickSwitchSheet()),
+].join('');
+</script>
+</body>
+</html>

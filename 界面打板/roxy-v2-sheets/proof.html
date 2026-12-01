@@ -1,0 +1,1983 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PhoneBrowser V4 · Atelier Vertex 抽屉式搜索弹窗系统打板</title>
+<style>
+  @font-face {
+    font-family: 'AtelierSerif';
+    src: local('Noto Serif Bold'), url('file:///C:/Windows/Fonts/NotoSerif-Bold.ttf');
+    font-weight: 700;
+  }
+  @font-face {
+    font-family: 'AtelierSerifSC';
+    src: url('file:///C:/Windows/Fonts/NotoSerifSC-VF.ttf');
+    font-weight: 400 800;
+  }
+  @font-face {
+    font-family: 'AtelierSans';
+    src: url('file:///C:/Windows/Fonts/NotoSansSC-VF.ttf');
+    font-weight: 300 800;
+  }
+  @font-face {
+    font-family: 'AtelierMono';
+    src: url('file:///C:/Windows/Fonts/CascadiaMono.ttf');
+    font-weight: 400 700;
+  }
+
+  :root {
+    --paper: #FFFFFF;
+    --alabaster: #FAFAFA;
+    --warm-sand: #F6F4F0;
+    --warm-mist: #F3F1ED;
+    --board-bg: #F2F2EF;
+    --ink: #171717;
+    --ink2: #525252;
+    --ink3: #8C8C8C;
+    --line: #E8E8E8;
+    --line-soft: #F1F1F1;
+    --crosshair: #BDBDBD;
+    --sky: #2563EB;
+    --sky-dark: #1D4ED8;
+    --sky-soft: rgba(37, 99, 235, 0.09);
+    --sky-hl: rgba(37, 99, 235, 0.14);
+    --sky-border: rgba(37, 99, 235, 0.28);
+    --emerald: #10B981;
+    --emerald-soft: rgba(16, 185, 129, 0.10);
+    --emerald-text: #047857;
+    --rose: #E11D48;
+    --rose-soft: #FFF4F5;
+    --rose-border: #FECDD3;
+    --cloud: rgba(23, 23, 23, 0.065);
+    --seg-bg: #F3F3F5;
+
+    --serif: 'AtelierSerif', 'AtelierSerifSC', 'Georgia', serif;
+    --sans: 'AtelierSans', 'Segoe UI', sans-serif;
+    --mono: 'AtelierMono', 'Consolas', monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background: var(--board-bg);
+    font-family: var(--sans);
+    color: var(--ink);
+    overflow: hidden;
+  }
+
+  /* ===== EXHIBITION BOARD ===== */
+  .board {
+    width: 1764px;
+    padding: 34px 48px 34px;
+    background: var(--board-bg);
+    display: none;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .board.active { display: flex; }
+
+  .board-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #E2E2DE;
+    position: relative;
+  }
+  .board-header::before, .board-header::after {
+    content: '+';
+    position: absolute;
+    bottom: -9px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: #B4B4B0;
+    line-height: 1;
+  }
+  .board-header::before { left: -3px; }
+  .board-header::after { right: -3px; }
+
+  .bh-kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 1.4px;
+    color: var(--ink3);
+    text-transform: uppercase;
+    margin-bottom: 5px;
+  }
+  .bh-title {
+    font-family: var(--serif);
+    font-size: 25px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .bh-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    background: var(--ink);
+    color: #FFF;
+    padding: 3px 8px;
+    border-radius: 6px;
+    letter-spacing: 0.4px;
+  }
+  .bh-meta { display: flex; align-items: center; gap: 8px; }
+  .bh-pill {
+    font-size: 12px;
+    color: var(--ink2);
+    background: #FFFFFF;
+    border: 1px solid #E4E4E0;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+
+  .phones-row {
+    display: flex;
+    gap: 36px;
+    align-items: flex-start;
+  }
+
+  .phone-col {
+    width: 390px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    flex-shrink: 0;
+  }
+
+  .phone-caption {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0 4px;
+  }
+  .pc-main {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .pc-badge {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink2);
+    background: #E6E6E2;
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  .pc-badge.accent {
+    background: var(--sky-soft);
+    color: var(--sky);
+    border: 1px solid var(--sky-border);
+  }
+  .pc-badge.emerald {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+  }
+  .pc-badge.rose {
+    background: var(--rose-soft);
+    color: var(--rose);
+    border: 1px solid var(--rose-border);
+  }
+  .pc-sub {
+    font-size: 11.5px;
+    color: var(--ink3);
+    font-weight: 500;
+  }
+
+  /* ===== PHONE SHELL (390 x 868) ===== */
+  .phone {
+    width: 390px;
+    height: 868px;
+    background: var(--paper);
+    border-radius: 36px;
+    border: 3px solid #1E1E20;
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.06),
+      0 22px 46px -18px rgba(0, 0, 0, 0.16),
+      0 4px 12px -4px rgba(0, 0, 0, 0.06);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .status-bar {
+    height: 36px;
+    padding: 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    position: relative;
+    background: var(--paper);
+    z-index: 15;
+  }
+  .sb-time { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .sb-camera {
+    width: 11px; height: 11px; border-radius: 50%; background: #1C1C1E;
+    position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+  }
+  .sb-icons { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+
+  .gesture-bar {
+    position: absolute;
+    bottom: 7px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 108px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(23, 23, 23, 0.20);
+    z-index: 90;
+  }
+
+  .screen-body {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+  }
+
+  /* ===== BACKGROUND SCREEN ELEMENTS ===== */
+  .bg-page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    transition: transform 0.25s ease;
+  }
+  .bg-page.receded {
+    transform: scale(0.978) translateY(3px);
+    transform-origin: top center;
+  }
+
+  .editor-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 16px 8px;
+    background: var(--paper);
+    flex-shrink: 0;
+  }
+  .editor-title { font-family: var(--serif); font-size: 17px; font-weight: 700; }
+  .back-btn { display: inline-flex; align-items: center; gap: 2px; font-size: 13.5px; font-weight: 500; }
+
+  .circle-icon-btn {
+    width: 32px; height: 32px; border-radius: 50%;
+    background: var(--alabaster); border: 1px solid var(--line);
+    display: inline-flex; align-items: center; justify-content: center; color: var(--ink);
+    flex-shrink: 0;
+  }
+  .circle-icon-btn.dark { background: var(--ink); border-color: var(--ink); color: #FFF; }
+  .btn-primary {
+    background: var(--ink); color: #FFF; font-size: 12.5px; font-weight: 500;
+    border-radius: 999px; padding: 6px 14px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    white-space: nowrap;
+  }
+
+  .seg-5 {
+    display: flex; height: 37px; background: var(--seg-bg);
+    border: 1px solid var(--line-soft); border-radius: 11px; padding: 3px;
+  }
+  .seg-5-item {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: var(--ink2); border-radius: 8.5px;
+  }
+  .seg-5-item.active {
+    background: var(--paper); color: var(--ink); font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+
+  .swiss-card {
+    background: var(--paper); border: 1px solid var(--line);
+    border-radius: 15px; overflow: hidden;
+  }
+  .inset-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 13px; gap: 8px; min-height: 38px;
+  }
+  .inset-divider { height: 1px; background: var(--line-soft); margin-left: 13px; }
+  .group-header {
+    font-size: 11.5px; font-weight: 500; color: var(--ink3);
+    padding-left: 4px; margin-bottom: 5px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .mini-seg {
+    display: inline-flex; background: var(--seg-bg); border-radius: 8px; padding: 2px; gap: 1.5px;
+  }
+  .mini-seg-opt { padding: 3.5px 8px; border-radius: 6px; font-size: 11px; color: var(--ink2); }
+  .mini-seg-opt.active { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+
+  .diamond {
+    display: inline-block; width: 6px; height: 6px; transform: rotate(45deg); flex-shrink: 0;
+  }
+  .diamond.sm { width: 5px; height: 5px; }
+  .diamond.emerald { background: var(--emerald); }
+  .diamond.sky { background: var(--sky); }
+  .diamond.rose { background: var(--rose); }
+  .diamond.muted { background: var(--ink3); }
+
+  /* ===== ELEVATED ATELIER VERTEX BOTTOM DRAWER ===== */
+  .sheet-scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(23, 23, 23, 0.36);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .vertex-sheet {
+    background: var(--paper);
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
+    box-shadow:
+      0 -12px 40px -8px rgba(0, 0, 0, 0.16),
+      0 -1px 0 rgba(23, 23, 23, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .sheet-top {
+    padding: 10px 18px 12px;
+    background: var(--paper);
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    position: relative;
+  }
+
+  .sheet-handle {
+    width: 38px;
+    height: 4px;
+    border-radius: 99px;
+    background: #DCDCD8;
+    margin: 0 auto 2px;
+  }
+  .sheet-handle.dragging {
+    width: 52px;
+    background: #9E9E9A;
+  }
+
+  .sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sheet-title-wrap {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .sheet-title {
+    font-family: var(--serif);
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.35px;
+    color: var(--ink);
+  }
+  .sheet-count {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink3);
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    padding: 1.5px 7px;
+    border-radius: 999px;
+  }
+
+  /* Flagship Search Bar inside Drawer */
+  .sheet-search {
+    height: 43px;
+    border-radius: 13px;
+    background: var(--warm-sand);
+    border: 1px solid #EAE7E1;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sheet-search.focused {
+    background: var(--paper);
+    border: 1.25px solid var(--sky);
+    box-shadow: 0 0 0 3.5px rgba(37, 99, 235, 0.085);
+  }
+  .ss-input {
+    flex: 1;
+    font-size: 13.5px;
+    color: var(--ink);
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .ss-input.placeholder { color: var(--ink3); font-weight: 400; }
+  .ss-caret {
+    display: inline-block;
+    width: 1.6px;
+    height: 15px;
+    background: var(--sky);
+    margin-left: 1.5px;
+    border-radius: 1px;
+  }
+  .ss-hits {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--sky);
+    background: var(--sky-soft);
+    padding: 2.5px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .ss-clear {
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background: #E5E5E2;
+    color: var(--ink2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  /* Filter Pills inside Drawer */
+  .sheet-pills {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .sp-chip {
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink2);
+    background: var(--paper);
+    border: 1px solid var(--line);
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sp-chip.active {
+    background: var(--cloud);
+    border-color: rgba(23, 23, 23, 0.14);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .sp-dot {
+    width: 3.5px; height: 3.5px; border-radius: 50%; background: var(--ink);
+  }
+
+  /* Architectural Hairline Separator with + Crosshairs */
+  .sheet-arch-line {
+    height: 1px;
+    background: var(--line);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .sheet-arch-line::before, .sheet-arch-line::after {
+    content: '+';
+    position: absolute;
+    top: -8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--crosshair);
+    line-height: 1;
+  }
+  .sheet-arch-line::before { left: 15px; }
+  .sheet-arch-line::after { right: 15px; }
+
+  /* Selected Priority Strip (Language Multi-Select) */
+  .priority-bar {
+    background: var(--alabaster);
+    border-bottom: 1px solid var(--line-soft);
+    padding: 8px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .priority-chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .prio-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--ink);
+    color: #FFFFFF;
+    padding: 4px 8px 4px 5px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .prio-rank {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.18);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Sheet List Area */
+  .sheet-list {
+    padding: 11px 18px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 7.5px;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .opt-card {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+  }
+  .opt-card.selected {
+    background: #FBFAF8;
+    border-color: var(--ink);
+    box-shadow: 0 2px 8px -4px rgba(23, 23, 23, 0.10);
+  }
+  .opt-card.create-new {
+    background: var(--sky-soft);
+    border-color: var(--sky-border);
+  }
+  .opt-card.danger {
+    background: var(--rose-soft);
+    border-color: var(--rose-border);
+  }
+
+  .opt-tile {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--ink);
+  }
+  .opt-card.selected .opt-tile.mono-tile {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+  }
+  .opt-tile.sky {
+    background: var(--sky);
+    border-color: var(--sky);
+    color: #FFFFFF;
+  }
+  .opt-tile.rose {
+    background: #FFFFFF;
+    border-color: var(--rose-border);
+    color: var(--rose);
+  }
+
+  .opt-body { flex: 1; min-width: 0; }
+  .opt-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .opt-sub {
+    font-size: 11px;
+    color: var(--ink3);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .opt-sub.mono { font-family: var(--mono); }
+
+  /* Keyword Highlight Pill */
+  .hl {
+    background: var(--sky-hl);
+    color: var(--sky-dark);
+    font-weight: 700;
+    padding: 0.5px 3px;
+    border-radius: 4px;
+  }
+
+  /* Trailing Badges & Check Indicators */
+  .utc-pill {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink2);
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    padding: 3px 7.5px;
+    border-radius: 7px;
+    flex-shrink: 0;
+  }
+  .opt-card.selected .utc-pill {
+    background: var(--paper);
+    border-color: #D4D4D0;
+    color: var(--ink);
+  }
+
+  .check-circle {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1.2px solid #D8D8D4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: transparent;
+  }
+  .check-circle.checked {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+  }
+  .check-circle.add {
+    border-color: var(--line);
+    background: var(--alabaster);
+    color: var(--ink2);
+  }
+  .rank-badge {
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: #FFFFFF;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  /* Hatch Mini Divider inside Sheet */
+  .sheet-hatch {
+    height: 8px;
+    margin: 4px -18px;
+    border-top: 1px solid var(--line-soft);
+    border-bottom: 1px solid var(--line-soft);
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(23, 23, 23, 0.04) 0px,
+      rgba(23, 23, 23, 0.04) 1px,
+      transparent 1px,
+      transparent 7px
+    );
+  }
+
+  .sheet-sec-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink3);
+    padding: 2px 2px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Bottom Sticky Footer inside Multi-Select Drawer */
+  .sheet-footer {
+    padding: 10px 18px 24px;
+    background: rgba(255, 255, 255, 0.96);
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .sheet-footer.simple {
+    padding: 6px 18px 22px;
+    border-top: 1px solid var(--line-soft);
+  }
+
+  /* ===== BOARD 6: MOTION STORYBOARD & BEFORE/AFTER ===== */
+  .motion-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    gap: 28px;
+  }
+  .motion-card {
+    background: var(--paper);
+    border: 1px solid #E2E2DE;
+    border-radius: 20px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: 0 4px 18px -8px rgba(0, 0, 0, 0.06);
+  }
+  .mc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .mc-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .mc-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--ink);
+    color: #FFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mc-time {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--sky);
+    background: var(--sky-soft);
+    padding: 2.5px 8px;
+    border-radius: 999px;
+  }
+  .mini-stage {
+    height: 430px;
+    border-radius: 22px;
+    border: 2.5px solid #1E1E20;
+    background: var(--paper);
+    position: relative;
+    overflow: hidden;
+  }
+  .mc-desc {
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--ink2);
+  }
+  .mc-spec {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--ink3);
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 7px 9px;
+    line-height: 1.5;
+  }
+
+  /* Before/After Comparison Strip on Board 6 */
+  .compare-strip {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+  }
+  .cmp-box {
+    background: var(--paper);
+    border: 1px solid #E2E2DE;
+    border-radius: 18px;
+    padding: 16px 20px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+  .cmp-box.bad { border-color: var(--rose-border); background: #FFFDFD; }
+  .cmp-box.good { border-color: rgba(16, 185, 129, 0.35); }
+  .cmp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex: 1;
+  }
+  .cmp-title {
+    font-family: var(--serif);
+    font-size: 16px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 2px;
+  }
+  .cmp-bullet {
+    font-size: 12px;
+    color: var(--ink2);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  /* Motion Annotations */
+  .motion-arrow {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    z-index: 65;
+    pointer-events: none;
+  }
+  .motion-tag {
+    background: var(--ink);
+    color: #FFF;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+  }
+  .motion-tag.sky { background: var(--sky); }
+  .motion-tag.emerald { background: var(--emerald-text); }
+
+  /* Board Footer */
+  .board-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 12px;
+    border-top: 1px solid #E2E2DE;
+    font-size: 12px;
+    color: var(--ink2);
+  }
+  .bf-items { display: flex; gap: 22px; align-items: center; }
+  .bf-item { display: flex; align-items: center; gap: 7px; }
+  .bf-key { font-weight: 700; color: var(--ink); }
+
+  /* SVG helpers */
+  svg.ico {
+    width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.85;
+    fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
+  }
+  svg.ico.s12 { width: 12px; height: 12px; }
+  svg.ico.s13 { width: 13px; height: 13px; }
+  svg.ico.s14 { width: 14px; height: 14px; }
+  svg.ico.s15 { width: 15px; height: 15px; }
+  svg.ico.s17 { width: 17px; height: 17px; }
+  .flag-svg {
+    display: block; border-radius: 3px; overflow: hidden; flex-shrink: 0;
+    box-shadow: 0 0 0 0.5px rgba(0,0,0,0.10);
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== BOARD 4: 时区与语言抽屉式搜索弹窗 ==================== -->
+<section class="board" id="board-4">
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · UNIFIED SEARCHABLE BOTTOM DRAWER SYSTEM</div>
+      <div class="bh-title">
+        <span class="bh-num">04</span>
+        抽屉式搜索弹窗：IANA 时区检索 · 浏览器多语言优先级 · 界面语言多语种直达
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">彻底移除左贴原生 DropdownMenu</span>
+      <span class="bh-pill">中文 / 本地语 / 英文 / 代码即时命中</span>
+      <span class="bh-pill">关键词天蓝高亮</span>
+    </div>
+  </div>
+
+  <div class="phones-row" id="b4-row"></div>
+
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond sky"></span><span class="bf-key">多语种智能检索</span><span>支持中文（土耳其/中文/日本）、本地语（Türkiye/日本語）、英文及 ISO/UTC 码模糊匹配，实时高亮命中词</span></div>
+      <div class="bf-item"><span class="diamond emerald"></span><span class="bf-key">告别手输易错</span><span>语言列表与 UI 语言彻底替换原文本框，支持优先级排序胶囊与一键单选</span></div>
+    </div>
+    <span style="font-family:var(--mono);font-size:11px;color:var(--ink3)">BOARD 4 / 6</span>
+  </div>
+</section>
+
+<!-- ==================== BOARD 5: 出口国家 · 所属分组 · 通用轻量抽屉 ==================== -->
+<section class="board" id="board-5">
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · FULL-APP DRAWER CONSISTENCY</div>
+      <div class="bh-title">
+        <span class="bh-num">05</span>
+        抽屉式弹窗全站统一：出口国家 · 分组输入即新建 · 轻量单选 · 首页操作菜单
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">≥6 项自动配搜索栏</span>
+      <span class="bh-pill">&lt;6 项自适应紧凑高度</span>
+      <span class="bh-pill">与机型弹层同家族语言</span>
+    </div>
+  </div>
+
+  <div class="phones-row" id="b5-row"></div>
+
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond sky"></span><span class="bf-key">分组搜索即新建</span><span>输入不存在的新分组名时，列表顶部实时浮出「+ 创建并使用」卡片，一步完成创建与绑定</span></div>
+      <div class="bf-item"><span class="diamond emerald"></span><span class="bf-key">全站零原生菜单</span><span>搜索引擎、查询渠道、代理节点/模板/API、测试环境、首页「•••」全部收敛为统一底部抽屉</span></div>
+    </div>
+    <span style="font-family:var(--mono);font-size:11px;color:var(--ink3)">BOARD 5 / 6</span>
+  </div>
+</section>
+
+<!-- ==================== BOARD 6: 动效分镜与新旧对照 ==================== -->
+<section class="board" id="board-6">
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · 120HZ KINETIC MOTION SPEC & BEFORE/AFTER</div>
+      <div class="bh-title">
+        <span class="bh-num">06</span>
+        抽屉交互 4 帧动效分镜（入场 / 搜索重排 / 弹性勾选 / 跟手收起）与新旧对照
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">Jetpack Compose 120Hz 物理弹簧</span>
+      <span class="bh-pill">跟手拉宽把手 + 触觉反馈</span>
+      <span class="bh-pill">零布局跳变</span>
+    </div>
+  </div>
+
+  <div class="motion-grid" id="b6-frames"></div>
+  <div class="compare-strip" id="b6-compare"></div>
+
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond sky"></span><span class="bf-key">动效核心原则</span><span>只动 transform / alpha / 弹性圆标与 animateItem 重排；单选选中后停留 120ms 确认再下沉，不突兀闪退</span></div>
+      <div class="bf-item"><span class="diamond emerald"></span><span class="bf-key">触感联动</span><span>唤起轻震、切换过滤轻震、勾选确认轻震，与现有 AtelierMotion 物理参数保持一致</span></div>
+    </div>
+    <span style="font-family:var(--mono);font-size:11px;color:var(--ink3)">BOARD 6 / 6</span>
+  </div>
+</section>
+
+<script>
+// ==================== ICONS & VECTOR FLAGS ====================
+const ICONS = {
+  back: `<svg class="ico s15" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>`,
+  dice: `<svg class="ico s15" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3.5"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/></svg>`,
+  close: `<svg class="ico s14" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  closeXs: `<svg class="ico s12" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  search: `<svg class="ico s15" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+  check: `<svg class="ico s13" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`,
+  plus: `<svg class="ico s15" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  plusXs: `<svg class="ico s13" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  chevR: `<svg class="ico s14" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>`,
+  chevD: `<svg class="ico s14" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>`,
+  folder: `<svg class="ico s15" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>`,
+  edit: `<svg class="ico s15" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  radar: `<svg class="ico s15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 9 9"/><path d="M12 12l5-5"/></svg>`,
+  copy: `<svg class="ico s15" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  clean: `<svg class="ico s15" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 17l3-9h8l3 9"/><path d="M10 8V3h4v5"/></svg>`,
+  trash: `<svg class="ico s15" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`,
+  sync: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
+};
+
+function flagSVG(code, w = 22, h = 15) {
+  const flags = {
+    US: `<rect width="24" height="17" fill="#FFF"/>
+         <rect y="0" width="24" height="1.35" fill="#B22234"/><rect y="2.65" width="24" height="1.35" fill="#B22234"/>
+         <rect y="5.3" width="24" height="1.35" fill="#B22234"/><rect y="7.95" width="24" height="1.35" fill="#B22234"/>
+         <rect y="10.6" width="24" height="1.35" fill="#B22234"/><rect y="13.25" width="24" height="1.35" fill="#B22234"/>
+         <rect y="15.65" width="24" height="1.35" fill="#B22234"/><rect width="10.5" height="9.2" fill="#3C3B6E"/>
+         <g fill="#FFF"><circle cx="2.2" cy="2.2" r="0.55"/><circle cx="5.2" cy="2.2" r="0.55"/><circle cx="8.2" cy="2.2" r="0.55"/>
+         <circle cx="3.7" cy="4.6" r="0.55"/><circle cx="6.7" cy="4.6" r="0.55"/>
+         <circle cx="2.2" cy="7" r="0.55"/><circle cx="5.2" cy="7" r="0.55"/><circle cx="8.2" cy="7" r="0.55"/></g>`,
+    TR: `<rect width="24" height="17" fill="#E30A17"/>
+         <circle cx="9.2" cy="8.5" r="4.2" fill="#FFF"/><circle cx="10.4" cy="8.5" r="3.35" fill="#E30A17"/>
+         <polygon points="15.2,6.4 15.8,8 17.5,8 16.1,9 16.6,10.6 15.2,9.6 13.8,10.6 14.3,9 12.9,8 14.6,8" fill="#FFF"/>`,
+    JP: `<rect width="24" height="17" fill="#FFF"/><circle cx="12" cy="8.5" r="4.6" fill="#BC002D"/>`,
+    GB: `<rect width="24" height="17" fill="#012169"/>
+         <path d="M0,0 L24,17 M24,0 L0,17" stroke="#FFF" stroke-width="2.6"/>
+         <path d="M0,0 L24,17 M24,0 L0,17" stroke="#C8102E" stroke-width="1.2"/>
+         <path d="M12,0 V17 M0,8.5 H24" stroke="#FFF" stroke-width="4.2"/>
+         <path d="M12,0 V17 M0,8.5 H24" stroke="#C8102E" stroke-width="2.4"/>`,
+    DE: `<rect width="24" height="5.7" fill="#171717"/><rect y="5.7" width="24" height="5.7" fill="#DD0000"/><rect y="11.3" width="24" height="5.7" fill="#FFCE00"/>`,
+    SG: `<rect width="24" height="8.5" fill="#EF3340"/><rect y="8.5" width="24" height="8.5" fill="#FFF"/>
+         <circle cx="6.2" cy="4.3" r="2.7" fill="#FFF"/><circle cx="7.1" cy="4.3" r="2.2" fill="#EF3340"/>
+         <g fill="#FFF"><circle cx="9.6" cy="3.1" r="0.5"/><circle cx="10.8" cy="4.2" r="0.5"/><circle cx="9.6" cy="5.5" r="0.5"/><circle cx="8.4" cy="4.2" r="0.5"/></g>`,
+    CN: `<rect width="24" height="17" fill="#DE2910"/>
+         <polygon points="4.8,2.5 5.4,4.4 7.4,4.4 5.8,5.6 6.4,7.5 4.8,6.3 3.2,7.5 3.8,5.6 2.2,4.4 4.2,4.4" fill="#FFDE00"/>
+         <g fill="#FFDE00"><circle cx="9.2" cy="2.6" r="0.6"/><circle cx="10.3" cy="4.2" r="0.6"/><circle cx="10.3" cy="6.2" r="0.6"/><circle cx="9.2" cy="7.8" r="0.6"/></g>`,
+    HK: `<rect width="24" height="17" fill="#DE2910"/><circle cx="12" cy="8.5" r="3.6" fill="none" stroke="#FFF" stroke-width="1.3" stroke-dasharray="2 1.2"/><circle cx="12" cy="8.5" r="1.2" fill="#FFF"/>`,
+    TW: `<rect width="24" height="17" fill="#FE0000"/><rect width="12" height="8.5" fill="#000095"/><circle cx="6" cy="4.25" r="2.2" fill="#FFF"/>`,
+    KR: `<rect width="24" height="17" fill="#FFF"/><path d="M12,4.5 A4,4 0 0 1 12,12.5 A2,2 0 0 1 12,8.5 A2,2 0 0 0 12,4.5" fill="#CD2E3A"/>
+         <path d="M12,12.5 A4,4 0 0 1 12,4.5 A2,2 0 0 0 12,8.5 A2,2 0 0 1 12,12.5" fill="#0047A0"/>
+         <path d="M4,4 L6,2 M4.8,4.8 L6.8,2.8 M18,2 L20,4 M4,13 L6,15 M18,15 L20,13" stroke="#171717" stroke-width="0.9"/>`,
+    RU: `<rect width="24" height="5.7" fill="#FFF"/><rect y="5.7" width="24" height="5.7" fill="#0039A6"/><rect y="11.3" width="24" height="5.7" fill="#D52B1E"/>`,
+    AE: `<rect x="6" width="18" height="5.7" fill="#00732F"/><rect x="6" y="5.7" width="18" height="5.7" fill="#FFF"/><rect x="6" y="11.3" width="18" height="5.7" fill="#171717"/><rect width="6" height="17" fill="#FF0000"/>`,
+  };
+  return `<svg class="flag-svg" width="${w}" height="${h}" viewBox="0 0 24 17">${flags[code] || flags.US}</svg>`;
+}
+
+function statusBar() {
+  return `
+    <div class="status-bar">
+      <span class="sb-time">9:41</span>
+      <span class="sb-camera"></span>
+      <div class="sb-icons">
+        <svg width="14" height="11" viewBox="0 0 16 12" fill="currentColor">
+          <rect x="0" y="8" width="2.4" height="4" rx="0.6"/><rect x="4" y="5.5" width="2.4" height="6.5" rx="0.6"/>
+          <rect x="8" y="3" width="2.4" height="9" rx="0.6"/><rect x="12" y="0.5" width="2.4" height="11.5" rx="0.6"/>
+        </svg>
+        <svg width="14" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/><path d="M4.2 7a5.6 5.6 0 0 1 7.6 0"/><circle cx="8" cy="10" r="1.1" fill="currentColor" stroke="none"/>
+        </svg>
+        <svg width="20" height="11" viewBox="0 0 24 12" fill="none">
+          <rect x="0.8" y="1" width="19.4" height="10" rx="2.6" stroke="currentColor" stroke-width="1.4"/>
+          <rect x="2.6" y="2.8" width="13.5" height="6.4" rx="1.2" fill="currentColor"/>
+          <rect x="21.2" y="3.8" width="1.8" height="4.4" rx="0.8" fill="currentColor"/>
+        </svg>
+      </div>
+    </div>`;
+}
+
+function phoneShell(badge, badgeCls, title, sub, innerHTML) {
+  return `
+    <div class="phone-col">
+      <div class="phone-caption">
+        <span class="pc-main"><span class="pc-badge ${badgeCls}">${badge}</span>${title}</span>
+        <span class="pc-sub">${sub}</span>
+      </div>
+      <div class="phone">
+        ${statusBar()}
+        <div class="screen-body">${innerHTML}</div>
+        <div class="gesture-bar"></div>
+      </div>
+    </div>`;
+}
+
+// ==================== BACKGROUND SCREENS BEHIND SCRIM ====================
+function bgEditorBase(activeTabIdx, bodyHTML) {
+  const tabs = ['基础', '代理', '账号', '指纹', '偏好'];
+  return `
+    <div class="bg-page receded">
+      <div class="editor-topbar">
+        <span class="back-btn">${ICONS.back}返回</span>
+        <span class="editor-title">创建窗口</span>
+        <div style="display:flex;align-items:center;gap:7px;">
+          <span class="circle-icon-btn">${ICONS.dice}</span>
+          <span class="btn-primary">创建</span>
+        </div>
+      </div>
+      <div style="padding:2px 18px 10px;display:flex;flex-direction:column;gap:9px;">
+        <div class="swiss-card" style="padding:9px 12px;display:flex;align-items:center;justify-content:space-between;border-radius:13px;">
+          <span style="display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:500;">
+            <span class="diamond emerald"></span>Pixel 8 | TR 动态 | 全绿防护
+          </span>
+          <span style="color:var(--ink3);">${ICONS.chevD}</span>
+        </div>
+        <div class="seg-5">
+          ${tabs.map((t, i) => `<div class="seg-5-item ${i === activeTabIdx ? 'active' : ''}">${t}</div>`).join('')}
+        </div>
+      </div>
+      <div style="padding:0 18px;">${bodyHTML}</div>
+    </div>`;
+}
+
+const BG_FINGERPRINT_TZ = bgEditorBase(3, `
+  <div class="group-header"><span>本地化与网络</span></div>
+  <div class="swiss-card">
+    <div class="inset-row">
+      <span style="font-size:13px;font-weight:500;">时区</span>
+      <div class="mini-seg"><span class="mini-seg-opt">随IP</span><span class="mini-seg-opt active">自定义</span></div>
+    </div>
+    <div class="inset-divider"></div>
+    <div class="inset-row" style="background:#F7F7F5;">
+      <span style="font-size:12.5px;color:var(--ink2);">IANA 时区</span>
+      <span style="font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">纽约 · UTC-5 ${ICONS.chevR}</span>
+    </div>
+  </div>`);
+
+const BG_FINGERPRINT_LANG = bgEditorBase(3, `
+  <div class="group-header"><span>本地化与网络</span></div>
+  <div class="swiss-card">
+    <div class="inset-row">
+      <span style="font-size:13px;font-weight:500;">语言</span>
+      <div class="mini-seg"><span class="mini-seg-opt">随IP</span><span class="mini-seg-opt active">自定义</span></div>
+    </div>
+    <div class="inset-divider"></div>
+    <div class="inset-row" style="background:#F7F7F5;">
+      <span style="font-size:12.5px;color:var(--ink2);">语言列表</span>
+      <span style="font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:3px;">英语(美国), 简体中文 ${ICONS.chevR}</span>
+    </div>
+    <div class="inset-divider"></div>
+    <div class="inset-row">
+      <span style="font-size:13px;font-weight:500;">界面语言</span>
+      <div class="mini-seg"><span class="mini-seg-opt">随IP</span><span class="mini-seg-opt">随语言</span><span class="mini-seg-opt active">自定义</span></div>
+    </div>
+    <div class="inset-divider"></div>
+    <div class="inset-row">
+      <span style="font-size:12.5px;color:var(--ink2);">UI 语言</span>
+      <span style="font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:3px;">简体中文 · zh-CN ${ICONS.chevR}</span>
+    </div>
+  </div>`);
+
+const BG_PROXY_COUNTRY = bgEditorBase(1, `
+  <div class="swiss-card">
+    <div class="inset-row">
+      <span style="font-size:12.5px;color:var(--ink2);">代理商</span>
+      <span style="font-size:12.5px;font-weight:600;">ArxLabs 动态住宅 ${ICONS.chevR}</span>
+    </div>
+    <div class="inset-divider"></div>
+    <div class="inset-row" style="background:#F7F7F5;">
+      <span style="font-size:12.5px;color:var(--ink2);">出口国家</span>
+      <span style="font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">美国 (US) ${ICONS.chevR}</span>
+    </div>
+  </div>`);
+
+const BG_BASIC_GROUP = bgEditorBase(0, `
+  <div class="group-header"><span>基础信息</span></div>
+  <div class="swiss-card">
+    <div class="inset-row">
+      <span style="font-size:12.5px;color:var(--ink2);">窗口名称</span>
+      <span style="font-size:12.5px;font-weight:600;">新窗口-104</span>
+    </div>
+    <div class="inset-divider"></div>
+    <div class="inset-row" style="background:#F7F7F5;">
+      <span style="font-size:12.5px;color:var(--ink2);">所属分组</span>
+      <span style="font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:3px;">默认分组 ${ICONS.chevR}</span>
+    </div>
+    <div class="inset-divider"></div>
+    <div class="inset-row">
+      <span style="font-size:12.5px;color:var(--ink2);">标签</span>
+      <span style="font-size:11.5px;color:var(--ink3);border:1px dashed var(--line);padding:2px 8px;border-radius:7px;">+ 添加</span>
+    </div>
+  </div>`);
+
+const BG_BASIC_SEARCH = bgEditorBase(0, `
+  <div class="group-header"><span>设备与内核</span></div>
+  <div class="swiss-card" style="margin-bottom:10px;">
+    <div class="inset-row">
+      <span style="font-size:12.5px;color:var(--ink2);">浏览器内核</span>
+      <span style="font-family:var(--mono);font-size:12px;font-weight:600;">Firefox 136</span>
+    </div>
+    <div class="inset-divider"></div>
+    <div class="inset-row">
+      <span style="font-size:12.5px;color:var(--ink2);">模拟机型</span>
+      <span style="font-size:12.5px;font-weight:600;">Google Pixel 8</span>
+    </div>
+  </div>
+  <div class="group-header"><span>启动配置</span></div>
+  <div class="swiss-card">
+    <div class="inset-row">
+      <span style="font-size:12.5px;color:var(--ink2);">默认网址</span>
+      <span style="font-family:var(--mono);font-size:12px;">tiktok.com</span>
+    </div>
+    <div class="inset-divider"></div>
+    <div class="inset-row" style="background:#F7F7F5;">
+      <span style="font-size:12.5px;color:var(--ink2);">搜索引擎</span>
+      <span style="font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:3px;">Google ${ICONS.chevR}</span>
+    </div>
+  </div>`);
+
+const BG_HOME_CARD = `
+  <div class="bg-page receded" style="padding:10px 18px 0;">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span style="font-size:11px;padding:4px 10px;border-radius:999px;background:var(--alabaster);border:1px solid var(--line);display:inline-flex;align-items:center;gap:5px;">
+        <span class="diamond emerald sm"></span>1 运行中 · TR 142ms
+      </span>
+      <div style="display:flex;gap:7px;">
+        <span class="circle-icon-btn dark">${ICONS.plus}</span>
+      </div>
+    </div>
+    <div style="font-family:var(--serif);font-size:27px;font-weight:700;margin-top:10px;">PhoneBrowser</div>
+    <div class="swiss-card" style="margin-top:14px;padding:13px 14px;border-color:rgba(16,185,129,0.45);">
+      <div style="display:flex;align-items:center;gap:11px;">
+        <div class="opt-tile">${flagSVG('TR', 22, 15)}</div>
+        <div style="flex:1;">
+          <div style="font-size:14.5px;font-weight:600;">美区-TikTok-01</div>
+          <div style="font-size:12px;color:var(--ink2);">Google Pixel 8</div>
+        </div>
+        <span style="font-size:11px;color:var(--emerald-text);font-weight:600;">运行中 •</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;">
+        <span style="font-family:var(--mono);font-size:11.5px;color:var(--ink3);">185.92.14.66 · 142ms</span>
+        <span class="btn-primary" style="border-radius:9px;padding:5.5px 13px;">切回</span>
+      </div>
+    </div>
+    <div class="swiss-card" style="margin-top:10px;padding:11px 13px;display:flex;align-items:center;gap:10px;">
+      <div class="opt-tile">${flagSVG('US', 22, 15)}</div>
+      <div style="flex:1;"><div style="font-size:13.5px;font-weight:600;">Sony-XQ-EC72-48</div><div style="font-size:11.5px;color:var(--ink3);">Sony XQ-EC72</div></div>
+    </div>
+  </div>`;
+
+// ==================== BOARD 4 SCREENS ====================
+function screen4A_TimezoneBrowse() {
+  const rows = [
+    { flag: 'US', city: '纽约', id: 'America/New_York', utc: 'UTC-5', sel: true },
+    { flag: 'TR', city: '伊斯坦布尔', id: 'Europe/Istanbul', utc: 'UTC+3', sel: false },
+    { flag: 'JP', city: '东京', id: 'Asia/Tokyo', utc: 'UTC+9', sel: false },
+    { flag: 'GB', city: '伦敦', id: 'Europe/London', utc: 'UTC+0', sel: false },
+    { flag: 'SG', city: '新加坡', id: 'Asia/Singapore', utc: 'UTC+8', sel: false },
+    { flag: 'DE', city: '柏林', id: 'Europe/Berlin', utc: 'UTC+1', sel: false },
+  ];
+  return `
+    ${BG_FINGERPRINT_TZ}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet" style="height:648px;">
+        <div class="sheet-top">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <div class="sheet-title-wrap">
+              <span class="sheet-title">选择时区</span>
+              <span class="sheet-count">46</span>
+            </div>
+            <span class="circle-icon-btn">${ICONS.close}</span>
+          </div>
+          <div class="sheet-search">
+            <span style="color:var(--ink3);display:inline-flex;">${ICONS.search}</span>
+            <span class="ss-input placeholder">搜城市、国家或 UTC</span>
+          </div>
+          <div class="sheet-pills">
+            <span class="sp-chip active">常用<span class="sp-dot"></span></span>
+            <span class="sp-chip">美洲</span>
+            <span class="sp-chip">欧洲</span>
+            <span class="sp-chip">亚太</span>
+            <span class="sp-chip">中东</span>
+          </div>
+        </div>
+        <div class="sheet-arch-line"></div>
+        <div class="sheet-list">
+          ${rows.map(r => `
+            <div class="opt-card ${r.sel ? 'selected' : ''}">
+              <div class="opt-tile">${flagSVG(r.flag)}</div>
+              <div class="opt-body">
+                <div class="opt-title">${r.city}</div>
+                <div class="opt-sub mono">${r.id}</div>
+              </div>
+              <span class="utc-pill">${r.utc}</span>
+              <span class="check-circle ${r.sel ? 'checked' : ''}">${ICONS.check}</span>
+            </div>`).join('')}
+        </div>
+        <div class="sheet-footer simple">
+          <span style="font-size:11px;color:var(--ink3);display:inline-flex;align-items:center;gap:5px;">
+            <span class="diamond emerald sm"></span>点选即生效并同步引擎
+          </span>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">IANA TZDB</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+function screen4B_TimezoneSearch() {
+  return `
+    ${BG_FINGERPRINT_TZ}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet" style="height:648px;">
+        <div class="sheet-top">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <div class="sheet-title-wrap">
+              <span class="sheet-title">选择时区</span>
+              <span class="sheet-count">46</span>
+            </div>
+            <span class="circle-icon-btn">${ICONS.close}</span>
+          </div>
+          <div class="sheet-search focused">
+            <span style="color:var(--sky);display:inline-flex;">${ICONS.search}</span>
+            <span class="ss-input">土耳其<span class="ss-caret"></span></span>
+            <span class="ss-hits">命中 1</span>
+            <span class="ss-clear">${ICONS.closeXs}</span>
+          </div>
+        </div>
+        <div class="sheet-arch-line"></div>
+        <div class="sheet-list">
+          <div class="sheet-sec-label">
+            <span>检索结果</span>
+            <span style="font-family:var(--mono);font-weight:500;">支持中 / 英 / UTC</span>
+          </div>
+          <div class="opt-card selected" style="border-color:var(--sky-border);background:#FAFBFD;">
+            <div class="opt-tile">${flagSVG('TR')}</div>
+            <div class="opt-body">
+              <div class="opt-title">伊斯坦布尔 · <span class="hl">土耳其</span></div>
+              <div class="opt-sub mono">Europe/Istanbul · Türkiye</div>
+            </div>
+            <span class="utc-pill" style="color:var(--sky);border-color:var(--sky-border);background:var(--sky-soft);">UTC+3</span>
+            <span class="check-circle checked">${ICONS.check}</span>
+          </div>
+
+          <div class="sheet-hatch" style="margin:8px -18px 4px;"></div>
+
+          <div class="sheet-sec-label">
+            <span>同区推荐</span>
+            <span style="font-family:var(--mono);font-weight:500;">UTC+3 ~ +4</span>
+          </div>
+          <div class="opt-card">
+            <div class="opt-tile">${flagSVG('RU')}</div>
+            <div class="opt-body">
+              <div class="opt-title">莫斯科 · 俄罗斯</div>
+              <div class="opt-sub mono">Europe/Moscow</div>
+            </div>
+            <span class="utc-pill">UTC+3</span>
+            <span class="check-circle">${ICONS.check}</span>
+          </div>
+          <div class="opt-card">
+            <div class="opt-tile">${flagSVG('AE')}</div>
+            <div class="opt-body">
+              <div class="opt-title">迪拜 · 阿联酋</div>
+              <div class="opt-sub mono">Asia/Dubai</div>
+            </div>
+            <span class="utc-pill">UTC+4</span>
+            <span class="check-circle">${ICONS.check}</span>
+          </div>
+
+          <div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--alabaster);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:11.5px;color:var(--ink2);">试试搜 <span style="font-family:var(--mono);color:var(--ink);font-weight:600;">东京</span> · <span style="font-family:var(--mono);color:var(--ink);font-weight:600;">UTC+9</span> · <span style="font-family:var(--mono);color:var(--ink);font-weight:600;">Tokyo</span></span>
+          </div>
+        </div>
+        <div class="sheet-footer simple">
+          <span style="font-size:11px;color:var(--ink3);display:inline-flex;align-items:center;gap:5px;">
+            <span class="diamond sky sm"></span>大洲栏已收起，聚焦结果
+          </span>
+          <span style="font-size:11px;color:var(--sky);font-weight:600;">清空筛选</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+function screen4C_LanguageMultiSearch() {
+  return `
+    ${BG_FINGERPRINT_LANG}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet" style="height:648px;">
+        <div class="sheet-top">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <div class="sheet-title-wrap">
+              <span class="sheet-title">浏览器语言</span>
+              <span class="sheet-count">38</span>
+            </div>
+            <span class="circle-icon-btn">${ICONS.close}</span>
+          </div>
+          <div class="sheet-search focused">
+            <span style="color:var(--sky);display:inline-flex;">${ICONS.search}</span>
+            <span class="ss-input">中文<span class="ss-caret"></span></span>
+            <span class="ss-hits">命中 3</span>
+            <span class="ss-clear">${ICONS.closeXs}</span>
+          </div>
+        </div>
+
+        <!-- Selected Priority Pill Strip -->
+        <div class="priority-bar">
+          <div class="priority-chips">
+            <span class="prio-pill"><span class="prio-rank">1</span>英语(美国)${ICONS.closeXs}</span>
+            <span class="prio-pill"><span class="prio-rank">2</span>简体中文${ICONS.closeXs}</span>
+          </div>
+          <span style="font-size:10.5px;color:var(--ink3);white-space:nowrap;">按序生效</span>
+        </div>
+
+        <div class="sheet-list">
+          <div class="sheet-sec-label">
+            <span>多选追加</span>
+            <span style="font-family:var(--mono);font-weight:500;">Accept-Language</span>
+          </div>
+          <div class="opt-card selected">
+            <div class="opt-tile">${flagSVG('CN')}</div>
+            <div class="opt-body">
+              <div class="opt-title">简体<span class="hl">中文</span></div>
+              <div class="opt-sub mono">zh-CN · 简体中文 (中国)</div>
+            </div>
+            <span class="rank-badge">#2 ${ICONS.check}</span>
+          </div>
+          <div class="opt-card">
+            <div class="opt-tile">${flagSVG('HK')}</div>
+            <div class="opt-body">
+              <div class="opt-title">繁体<span class="hl">中文</span>（香港）</div>
+              <div class="opt-sub mono">zh-HK · 繁體中文</div>
+            </div>
+            <span class="check-circle add">${ICONS.plusXs}</span>
+          </div>
+          <div class="opt-card">
+            <div class="opt-tile">${flagSVG('TW')}</div>
+            <div class="opt-body">
+              <div class="opt-title">繁体<span class="hl">中文</span>（台湾）</div>
+              <div class="opt-sub mono">zh-TW · 繁體中文</div>
+            </div>
+            <span class="check-circle add">${ICONS.plusXs}</span>
+          </div>
+
+          <div class="sheet-hatch" style="margin:6px -18px 2px;"></div>
+          <div class="sheet-sec-label"><span>常用搭配</span></div>
+          <div class="opt-card">
+            <div class="opt-tile">${flagSVG('US')}</div>
+            <div class="opt-body">
+              <div class="opt-title">英语（美国）</div>
+              <div class="opt-sub mono">en-US · English (US)</div>
+            </div>
+            <span class="rank-badge">#1 ${ICONS.check}</span>
+          </div>
+        </div>
+
+        <div class="sheet-footer">
+          <div style="min-width:0;">
+            <div style="font-size:12px;font-weight:600;color:var(--ink);">已选 2 项</div>
+            <div style="font-family:var(--mono);font-size:10.5px;color:var(--ink3);margin-top:1px;">en-US, zh-CN</div>
+          </div>
+          <span class="btn-primary" style="padding:8px 22px;font-size:13px;">完成</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+function screen4D_UiLanguageSearch() {
+  return `
+    ${BG_FINGERPRINT_LANG}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet" style="height:606px;">
+        <div class="sheet-top">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <div class="sheet-title-wrap">
+              <span class="sheet-title">界面语言</span>
+              <span class="sheet-count">38</span>
+            </div>
+            <span class="circle-icon-btn">${ICONS.close}</span>
+          </div>
+          <div class="sheet-search focused">
+            <span style="color:var(--sky);display:inline-flex;">${ICONS.search}</span>
+            <span class="ss-input">日本<span class="ss-caret"></span></span>
+            <span class="ss-hits">命中 1</span>
+            <span class="ss-clear">${ICONS.closeXs}</span>
+          </div>
+        </div>
+        <div class="sheet-arch-line"></div>
+        <div class="sheet-list">
+          <div class="sheet-sec-label">
+            <span>检索结果</span>
+            <span style="font-family:var(--mono);font-weight:500;">中 / 本地语 / BCP-47</span>
+          </div>
+          <div class="opt-card selected" style="border-color:var(--sky-border);background:#FAFBFD;">
+            <div class="opt-tile">${flagSVG('JP')}</div>
+            <div class="opt-body">
+              <div class="opt-title">日语</div>
+              <div class="opt-sub mono"><span class="hl">日本</span>語 · ja-JP</div>
+            </div>
+            <span class="utc-pill">ja-JP</span>
+            <span class="check-circle checked">${ICONS.check}</span>
+          </div>
+
+          <div class="sheet-hatch" style="margin:6px -18px 2px;"></div>
+          <div class="sheet-sec-label"><span>常用语种</span><span>点选即用</span></div>
+
+          <div class="opt-card">
+            <div class="opt-tile">${flagSVG('CN')}</div>
+            <div class="opt-body">
+              <div class="opt-title">简体中文</div>
+              <div class="opt-sub mono">中文(中国) · zh-CN</div>
+            </div>
+            <span class="utc-pill">zh-CN</span>
+            <span class="check-circle">${ICONS.check}</span>
+          </div>
+          <div class="opt-card">
+            <div class="opt-tile">${flagSVG('US')}</div>
+            <div class="opt-body">
+              <div class="opt-title">英语（美国）</div>
+              <div class="opt-sub mono">English (US) · en-US</div>
+            </div>
+            <span class="utc-pill">en-US</span>
+            <span class="check-circle">${ICONS.check}</span>
+          </div>
+          <div class="opt-card">
+            <div class="opt-tile">${flagSVG('TR')}</div>
+            <div class="opt-body">
+              <div class="opt-title">土耳其语</div>
+              <div class="opt-sub mono">Türkçe · tr-TR</div>
+            </div>
+            <span class="utc-pill">tr-TR</span>
+            <span class="check-circle">${ICONS.check}</span>
+          </div>
+          <div class="opt-card">
+            <div class="opt-tile">${flagSVG('KR')}</div>
+            <div class="opt-body">
+              <div class="opt-title">韩语</div>
+              <div class="opt-sub mono">한국어 · ko-KR</div>
+            </div>
+            <span class="utc-pill">ko-KR</span>
+            <span class="check-circle">${ICONS.check}</span>
+          </div>
+        </div>
+        <div class="sheet-footer simple">
+          <span style="font-size:11px;color:var(--ink3);display:inline-flex;align-items:center;gap:5px;">
+            <span class="diamond emerald sm"></span>自动写入标准语言码
+          </span>
+          <span style="font-size:11px;color:var(--sky);font-weight:600;">恢复随IP</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ==================== BOARD 5 SCREENS ====================
+function screen5A_CountryPicker() {
+  const rows = [
+    { flag: 'US', cn: '美国', native: 'United States', iso: 'US', sel: true },
+    { flag: 'TR', cn: '土耳其', native: 'Türkiye', iso: 'TR', sel: false },
+    { flag: 'JP', cn: '日本', native: '日本 · Japan', iso: 'JP', sel: false },
+    { flag: 'GB', cn: '英国', native: 'United Kingdom', iso: 'GB', sel: false },
+    { flag: 'DE', cn: '德国', native: 'Deutschland', iso: 'DE', sel: false },
+    { flag: 'SG', cn: '新加坡', native: 'Singapore', iso: 'SG', sel: false },
+  ];
+  return `
+    ${BG_PROXY_COUNTRY}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet" style="height:648px;">
+        <div class="sheet-top">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <div class="sheet-title-wrap">
+              <span class="sheet-title">出口国家</span>
+              <span class="sheet-count">48</span>
+            </div>
+            <span class="circle-icon-btn">${ICONS.close}</span>
+          </div>
+          <div class="sheet-search">
+            <span style="color:var(--ink3);display:inline-flex;">${ICONS.search}</span>
+            <span class="ss-input placeholder">搜国家、本地名或 ISO 码</span>
+          </div>
+          <div class="sheet-pills">
+            <span class="sp-chip active">热门<span class="sp-dot"></span></span>
+            <span class="sp-chip">美洲</span>
+            <span class="sp-chip">欧洲</span>
+            <span class="sp-chip">亚太</span>
+            <span class="sp-chip">中东</span>
+          </div>
+        </div>
+        <div class="sheet-arch-line"></div>
+        <div class="sheet-list">
+          ${rows.map(r => `
+            <div class="opt-card ${r.sel ? 'selected' : ''}">
+              <div class="opt-tile">${flagSVG(r.flag)}</div>
+              <div class="opt-body">
+                <div class="opt-title">${r.cn}</div>
+                <div class="opt-sub">${r.native}</div>
+              </div>
+              <span class="utc-pill">${r.iso}</span>
+              <span class="check-circle ${r.sel ? 'checked' : ''}">${ICONS.check}</span>
+            </div>`).join('')}
+        </div>
+        <div class="sheet-footer simple">
+          <span style="font-size:11px;color:var(--ink3);display:inline-flex;align-items:center;gap:5px;">
+            <span class="diamond emerald sm"></span>支持搜 日本 / Japan / JP
+          </span>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">ISO 3166</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+function screen5B_GroupCreatePicker() {
+  const groups = [
+    { name: '默认分组', count: 2, sel: true },
+    { name: '社媒矩阵', count: 2, sel: false },
+    { name: '跨境电商', count: 1, sel: false },
+  ];
+  return `
+    ${BG_BASIC_GROUP}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet" style="height:540px;">
+        <div class="sheet-top">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <div class="sheet-title-wrap">
+              <span class="sheet-title">所属分组</span>
+              <span class="sheet-count">3</span>
+            </div>
+            <span class="circle-icon-btn">${ICONS.close}</span>
+          </div>
+          <div class="sheet-search focused">
+            <span style="color:var(--sky);display:inline-flex;">${ICONS.search}</span>
+            <span class="ss-input">美区店群<span class="ss-caret"></span></span>
+            <span class="ss-clear">${ICONS.closeXs}</span>
+          </div>
+        </div>
+        <div class="sheet-arch-line"></div>
+        <div class="sheet-list">
+          <!-- Instant Create-New Group Card -->
+          <div class="opt-card create-new">
+            <div class="opt-tile sky">${ICONS.plus}</div>
+            <div class="opt-body">
+              <div class="opt-title" style="color:var(--sky-dark);">创建并使用「美区店群」</div>
+              <div class="opt-sub" style="color:var(--sky);">新建分组</div>
+            </div>
+            <span style="font-size:12px;font-weight:600;color:var(--sky);display:inline-flex;align-items:center;gap:2px;">创建${ICONS.chevR}</span>
+          </div>
+
+          <div class="sheet-hatch" style="margin:6px -18px 2px;"></div>
+          <div class="sheet-sec-label"><span>已有分组</span><span>按环境数</span></div>
+
+          ${groups.map(g => `
+            <div class="opt-card ${g.sel ? 'selected' : ''}">
+              <div class="opt-tile mono-tile">${ICONS.folder}</div>
+              <div class="opt-body">
+                <div class="opt-title">${g.name}</div>
+                <div class="opt-sub">${g.count} 环境</div>
+              </div>
+              <span class="check-circle ${g.sel ? 'checked' : ''}">${ICONS.check}</span>
+            </div>`).join('')}
+        </div>
+        <div class="sheet-footer simple">
+          <span style="font-size:11px;color:var(--ink3);display:inline-flex;align-items:center;gap:5px;">
+            <span class="diamond sky sm"></span>输入新名即可建分组
+          </span>
+          <span style="font-size:11px;color:var(--ink3);">共 5 环境</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+function screen5C_CompactLightSheet() {
+  const engines = [
+    { mark: 'G', name: 'Google', sub: 'google.com', sel: true },
+    { mark: 'B', name: 'Bing', sub: 'bing.com', sel: false },
+    { mark: 'D', name: 'DuckDuckGo', sub: 'duckduckgo.com', sel: false },
+    { mark: 'Y', name: 'Yahoo', sub: 'search.yahoo.com', sel: false },
+    { mark: 'Я', name: 'Yandex', sub: 'yandex.com', sel: false },
+    { mark: '百', name: 'Baidu', sub: 'baidu.com', sel: false },
+  ];
+  return `
+    ${BG_BASIC_SEARCH}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet" style="height:496px;">
+        <div class="sheet-top" style="padding-bottom:10px;">
+          <div class="sheet-handle"></div>
+          <div class="sheet-header">
+            <div class="sheet-title-wrap">
+              <span class="sheet-title">搜索引擎</span>
+              <span class="sheet-count">6</span>
+            </div>
+            <span class="circle-icon-btn">${ICONS.close}</span>
+          </div>
+        </div>
+        <div class="sheet-arch-line"></div>
+        <div class="sheet-list" style="gap:6.5px;padding-bottom:10px;">
+          ${engines.map(e => `
+            <div class="opt-card ${e.sel ? 'selected' : ''}" style="padding:8.5px 12px;">
+              <div class="opt-tile mono-tile" style="width:32px;height:32px;font-family:var(--serif);font-weight:700;font-size:14px;">${e.mark}</div>
+              <div class="opt-body">
+                <div class="opt-title">${e.name}</div>
+                <div class="opt-sub mono">${e.sub}</div>
+              </div>
+              <span class="check-circle ${e.sel ? 'checked' : ''}">${ICONS.check}</span>
+            </div>`).join('')}
+        </div>
+        <div class="sheet-footer simple">
+          <span style="font-size:11px;color:var(--ink3);display:inline-flex;align-items:center;gap:5px;">
+            <span class="diamond muted sm"></span>短列表自适应紧凑高
+          </span>
+          <span style="font-size:11px;color:var(--ink3);">点选收起</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+function screen5D_HomeActionSheet() {
+  const actions = [
+    { icon: ICONS.edit, title: '编辑配置', sub: '修改代理、指纹与偏好' },
+    { icon: ICONS.radar, title: '检测出口 IP', sub: '实测连通性与延迟' },
+    { icon: ICONS.copy, title: '复制环境', sub: '克隆并刷新指纹种子' },
+    { icon: ICONS.clean, title: '清空缓存', sub: '释放独立内核缓存' },
+  ];
+  return `
+    ${BG_HOME_CARD}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet" style="height:466px;">
+        <div class="sheet-top" style="padding-bottom:10px;">
+          <div class="sheet-handle"></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              <div class="opt-tile" style="width:38px;height:38px;">${flagSVG('TR', 22, 15)}</div>
+              <div style="min-width:0;">
+                <div style="font-family:var(--serif);font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">美区-TikTok-01</div>
+                <div style="font-family:var(--mono);font-size:11px;color:var(--ink3);">Pixel 8 · 185.92.14.66</div>
+              </div>
+            </div>
+            <span class="circle-icon-btn">${ICONS.close}</span>
+          </div>
+        </div>
+        <div class="sheet-arch-line"></div>
+        <div class="sheet-list" style="gap:7px;">
+          ${actions.map(a => `
+            <div class="opt-card" style="padding:9.5px 12px;">
+              <div class="opt-tile" style="width:34px;height:34px;">${a.icon}</div>
+              <div class="opt-body">
+                <div class="opt-title">${a.title}</div>
+                <div class="opt-sub">${a.sub}</div>
+              </div>
+              <span style="color:var(--ink3);display:inline-flex;">${ICONS.chevR}</span>
+            </div>`).join('')}
+
+          <div class="opt-card danger" style="padding:9.5px 12px;margin-top:3px;">
+            <div class="opt-tile rose" style="width:34px;height:34px;">${ICONS.trash}</div>
+            <div class="opt-body">
+              <div class="opt-title" style="color:var(--rose);">删除环境</div>
+              <div class="opt-sub" style="color:rgba(225,29,72,0.75);">移除独立配置与数据</div>
+            </div>
+            <span style="color:var(--rose);display:inline-flex;">${ICONS.chevR}</span>
+          </div>
+        </div>
+        <div style="height:14px;"></div>
+      </div>
+    </div>`;
+}
+
+// ==================== BOARD 6: 4-FRAME MOTION STORYBOARD & BEFORE/AFTER ====================
+function buildBoard6() {
+  const frames = [
+    {
+      num: 'F1',
+      title: '弹簧唤起入场',
+      time: '0 → 280ms',
+      desc: '遮罩从 0 柔和淡入至 36%，背后页面微缩 0.978x 产生纵深感；28dp 圆角抽屉以低过冲物理弹簧自底滑入，落位干脆不晃动。',
+      spec: 'Scrim: tween(220ms, FastOutSlowIn)\nSheet: spring(damping=0.84, stiff=380)\nHaptic: TextHandleMove',
+      stageHTML: `
+        <div style="position:absolute;inset:0;background:rgba(23,23,23,0.22);"></div>
+        <div style="position:absolute;top:16px;left:16px;right:16px;height:80px;border-radius:14px;background:#FFF;border:1px solid var(--line);transform:scale(0.97);opacity:0.75;padding:12px;">
+          <div style="font-size:11px;color:var(--ink3);">底层页面微缩 0.978x</div>
+          <div style="height:8px;width:65%;background:#EFEFED;border-radius:4px;margin-top:8px;"></div>
+        </div>
+        <div class="motion-arrow" style="top:106px;left:50%;transform:translateX(-50%);">
+          <span class="motion-tag sky">↑ 弹簧上滑 + 遮罩淡入</span>
+          <svg width="24" height="36" viewBox="0 0 24 36" fill="none" style="margin-top:3px;">
+            <path d="M12 34V6M5 13l7-7 7 7" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3"/>
+          </svg>
+        </div>
+        <div style="position:absolute;left:0;right:0;bottom:-18px;height:268px;background:#FFF;border-radius:26px 26px 0 0;box-shadow:0 -10px 28px rgba(0,0,0,0.16);padding:10px 14px;">
+          <div class="sheet-handle"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+            <span style="font-family:var(--serif);font-size:15px;font-weight:700;">选择时区</span>
+            <span style="font-family:var(--mono);font-size:10px;color:var(--ink3);">46</span>
+          </div>
+          <div style="height:34px;border-radius:10px;background:var(--warm-sand);margin-top:9px;border:1px solid #EAE7E1;"></div>
+          <div style="display:flex;gap:5px;margin-top:8px;">
+            <span style="height:22px;width:44px;border-radius:99px;background:var(--cloud);"></span>
+            <span style="height:22px;width:44px;border-radius:99px;border:1px solid var(--line);"></span>
+            <span style="height:22px;width:44px;border-radius:99px;border:1px solid var(--line);"></span>
+          </div>
+          <div style="height:44px;border-radius:12px;border:1px solid var(--ink);margin-top:12px;background:#FBFAF8;"></div>
+          <div style="height:44px;border-radius:12px;border:1px solid var(--line);margin-top:7px;"></div>
+        </div>`
+    },
+    {
+      num: 'F2',
+      title: '输入检索与流畅重排',
+      time: '160 → 240ms',
+      desc: '搜索栏聚焦亮起 VertexSky 细边与微光晕，分类胶囊自动收起让位；命中项通过 animateItem 丝滑上移，关键词即时天蓝高亮。',
+      spec: 'Focus Rim: 150ms tint + 3.5dp halo\nPills: shrinkVertically + fadeOut(160ms)\nRows: LazyColumn.animateItem(420f)',
+      stageHTML: `
+        <div style="position:absolute;inset:0;background:rgba(23,23,23,0.34);"></div>
+        <div style="position:absolute;left:0;right:0;bottom:0;height:368px;background:#FFF;border-radius:26px 26px 0 0;padding:10px 14px;">
+          <div class="sheet-handle"></div>
+          <div style="font-family:var(--serif);font-size:15px;font-weight:700;margin-top:6px;">浏览器语言</div>
+          <div class="sheet-search focused" style="height:36px;margin-top:8px;padding:0 10px;">
+            <span style="color:var(--sky);display:inline-flex;">${ICONS.search}</span>
+            <span class="ss-input" style="font-size:12px;">中文<span class="ss-caret" style="height:12px;"></span></span>
+            <span class="ss-hits" style="font-size:9.5px;">命中 3</span>
+          </div>
+          <div style="margin-top:9px;display:flex;align-items:center;justify-content:center;">
+            <span class="motion-tag sky" style="font-size:9.5px;">分类栏收起 · 命中项丝滑重排</span>
+          </div>
+          <div style="margin-top:10px;display:flex;flex-direction:column;gap:7px;">
+            <div class="opt-card selected" style="padding:8px 10px;border-color:var(--sky-border);background:#FAFBFD;">
+              <div class="opt-tile" style="width:28px;height:28px;">${flagSVG('CN', 17, 12)}</div>
+              <div class="opt-body">
+                <div class="opt-title" style="font-size:12px;">简体<span class="hl">中文</span></div>
+                <div class="opt-sub mono" style="font-size:9.5px;">zh-CN</div>
+              </div>
+              <span class="rank-badge" style="height:19px;font-size:9.5px;">#1</span>
+            </div>
+            <div class="opt-card" style="padding:8px 10px;">
+              <div class="opt-tile" style="width:28px;height:28px;">${flagSVG('HK', 17, 12)}</div>
+              <div class="opt-body">
+                <div class="opt-title" style="font-size:12px;">繁体<span class="hl">中文</span>（香港）</div>
+                <div class="opt-sub mono" style="font-size:9.5px;">zh-HK</div>
+              </div>
+              <span class="check-circle add" style="width:19px;height:19px;">${ICONS.plusXs}</span>
+            </div>
+            <div class="opt-card" style="padding:8px 10px;opacity:0.45;border-style:dashed;">
+              <div class="opt-tile" style="width:28px;height:28px;">${flagSVG('TW', 17, 12)}</div>
+              <div class="opt-body">
+                <div class="opt-title" style="font-size:12px;">繁体<span class="hl">中文</span>（台湾）</div>
+                <div class="opt-sub mono" style="font-size:9.5px;">animateItem 滑入</div>
+              </div>
+            </div>
+          </div>
+        </div>`
+    },
+    {
+      num: 'F3',
+      title: '弹性勾选与确认停顿',
+      time: '0 → 180ms',
+      desc: '点击目标项轻压微缩 0.985x，边框切至炭黑实线，勾选圆标以轻回弹弹出并触发触感；单选型停留 120ms 确认态后再自动收起。',
+      spec: 'Press: scale 0.985f (PressSpring)\nCheck: scale 0.6→1.0 (damping=0.68)\nSingle-Select Hold: 120ms before dismiss',
+      stageHTML: `
+        <div style="position:absolute;inset:0;background:rgba(23,23,23,0.34);"></div>
+        <div style="position:absolute;left:0;right:0;bottom:0;height:368px;background:#FFF;border-radius:26px 26px 0 0;padding:10px 14px;">
+          <div class="sheet-handle"></div>
+          <div style="font-family:var(--serif);font-size:15px;font-weight:700;margin-top:6px;">选择时区</div>
+          <div style="margin-top:12px;display:flex;flex-direction:column;gap:9px;position:relative;">
+            <div class="opt-card" style="padding:9px 10px;opacity:0.55;">
+              <div class="opt-tile" style="width:30px;height:30px;">${flagSVG('US', 18, 13)}</div>
+              <div class="opt-body"><div class="opt-title" style="font-size:12px;">纽约</div><div class="opt-sub mono" style="font-size:9.5px;">America/New_York</div></div>
+              <span class="utc-pill" style="font-size:9.5px;">UTC-5</span>
+            </div>
+            <!-- Active popped row -->
+            <div class="opt-card selected" style="padding:10px 11px;transform:scale(0.985);border-width:1.5px;position:relative;box-shadow:0 6px 16px -6px rgba(23,23,23,0.18);">
+              <div class="opt-tile" style="width:32px;height:32px;">${flagSVG('TR', 19, 13)}</div>
+              <div class="opt-body"><div class="opt-title" style="font-size:12.5px;">伊斯坦布尔</div><div class="opt-sub mono" style="font-size:9.5px;">Europe/Istanbul</div></div>
+              <span class="utc-pill" style="font-size:9.5px;">UTC+3</span>
+              <span class="check-circle checked" style="box-shadow:0 0 0 5px rgba(16,185,129,0.20);">${ICONS.check}</span>
+            </div>
+            <div style="display:flex;justify-content:flex-end;margin-top:-2px;">
+              <span class="motion-tag emerald" style="font-size:9.5px;">✓ 勾选轻回弹 · 停留 120ms</span>
+            </div>
+            <div class="opt-card" style="padding:9px 10px;opacity:0.55;">
+              <div class="opt-tile" style="width:30px;height:30px;">${flagSVG('JP', 18, 13)}</div>
+              <div class="opt-body"><div class="opt-title" style="font-size:12px;">东京</div><div class="opt-sub mono" style="font-size:9.5px;">Asia/Tokyo</div></div>
+              <span class="utc-pill" style="font-size:9.5px;">UTC+9</span>
+            </div>
+          </div>
+        </div>`
+    },
+    {
+      num: 'F4',
+      title: '把手拉宽与跟手收起',
+      time: '0 → 200ms',
+      desc: '下拉拖拽时顶部把手从 38dp 弹性拉宽至 52dp 并加深，遮罩随位移比例实时变浅；越过 110dp 阈值或轻扫即顺滑下沉退场，底层回弹 1.0x。',
+      spec: 'Handle: 38dp→52dp (spring 0.78/520)\nDismiss Threshold: 110dp or 1200dp/s\nExit: tween(200ms, FastOutLinearIn)',
+      stageHTML: `
+        <div style="position:absolute;inset:0;background:rgba(23,23,23,0.14);"></div>
+        <div style="position:absolute;top:16px;left:14px;right:14px;height:96px;border-radius:14px;background:#FFF;border:1px solid var(--line);padding:11px;">
+          <div style="font-size:11px;font-weight:600;color:var(--ink);">底层页面平滑恢复 1.0x</div>
+          <div style="margin-top:8px;display:flex;justify-content:space-between;font-size:11px;padding:7px 9px;border-radius:8px;background:var(--emerald-soft);color:var(--emerald-text);font-weight:600;">
+            <span>IANA 时区</span><span>伊斯坦布尔 · UTC+3</span>
+          </div>
+        </div>
+        <div class="motion-arrow" style="top:138px;left:50%;transform:translateX(-50%);">
+          <span class="motion-tag">把手 38→52dp · 跟手下拉</span>
+          <svg width="24" height="34" viewBox="0 0 24 34" fill="none" style="margin-top:3px;">
+            <path d="M12 2v26M5 21l7 7 7-7" stroke="#171717" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3"/>
+          </svg>
+        </div>
+        <div style="position:absolute;left:0;right:0;bottom:-48px;height:256px;background:#FFF;border-radius:26px 26px 0 0;box-shadow:0 -8px 22px rgba(0,0,0,0.12);padding:10px 14px;">
+          <div class="sheet-handle dragging"></div>
+          <div style="font-family:var(--serif);font-size:15px;font-weight:700;margin-top:8px;opacity:0.75;">选择时区</div>
+          <div style="height:34px;border-radius:10px;background:var(--warm-sand);margin-top:8px;opacity:0.7;"></div>
+          <div style="height:44px;border-radius:12px;border:1px solid var(--line);margin-top:10px;opacity:0.6;"></div>
+        </div>`
+    }
+  ];
+
+  document.getElementById('b6-frames').innerHTML = frames.map(f => `
+    <div class="motion-card">
+      <div class="mc-head">
+        <span class="mc-step"><span class="mc-num">${f.num}</span>${f.title}</span>
+        <span class="mc-time">${f.time}</span>
+      </div>
+      <div class="mini-stage">${f.stageHTML}</div>
+      <div class="mc-desc">${f.desc}</div>
+      <div class="mc-spec">${f.spec.replace(/\n/g, '<br>')}</div>
+    </div>`).join('');
+
+  document.getElementById('b6-compare').innerHTML = `
+    <div class="cmp-box bad">
+      <div style="width:128px;height:142px;border-radius:14px;border:1.5px solid var(--rose-border);background:#FAFAFA;position:relative;overflow:hidden;flex-shrink:0;">
+        <div style="position:absolute;left:4px;top:14px;width:74px;bottom:10px;background:#FFF;border:1px solid #DDD;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,0.12);padding:6px 5px;display:flex;flex-direction:column;gap:6px;font-size:7.5px;color:#333;">
+          <div>America/New…</div>
+          <div>America/Los…</div>
+          <div style="background:#EEE;padding:2px;">Europe/Istan…</div>
+          <div>Asia/Tokyo</div>
+          <div>Asia/Singap…</div>
+        </div>
+        <div style="position:absolute;right:6px;bottom:6px;font-size:8.5px;font-weight:700;color:var(--rose);background:var(--rose-soft);padding:2px 5px;border-radius:4px;">旧版痛点</div>
+      </div>
+      <div class="cmp-list">
+        <div class="cmp-title" style="color:var(--rose);"><span class="diamond rose"></span>旧版原生菜单 & 纯手输痛点</div>
+        <div class="cmp-bullet">× 原生 DropdownMenu 死贴屏幕左侧，遮挡正文且视觉割裂</div>
+        <div class="cmp-bullet">× 纯英文 IANA / 国家无搜索、无国旗、无 UTC，翻找困难</div>
+        <div class="cmp-bullet">× 语言列表与 UI 语言仅给文本框，误输「中文」直接失效</div>
+        <div class="cmp-bullet">× 所属分组无法现场新建，列表弹出硬切无动效反馈</div>
+      </div>
+    </div>
+
+    <div class="cmp-box good">
+      <div style="width:128px;height:142px;border-radius:14px;border:1.5px solid rgba(16,185,129,0.45);background:rgba(23,23,23,0.28);position:relative;overflow:hidden;flex-shrink:0;">
+        <div style="position:absolute;left:0;right:0;bottom:0;height:108px;background:#FFF;border-radius:16px 16px 0 0;padding:6px 8px;display:flex;flex-direction:column;gap:5px;">
+          <div style="width:20px;height:2.5px;border-radius:9px;background:#CCC;margin:0 auto;"></div>
+          <div style="height:16px;border-radius:5px;border:1px solid var(--sky);background:#FFF;padding:0 5px;font-size:7px;display:flex;align-items:center;color:var(--sky);font-weight:600;">中文 |</div>
+          <div style="height:22px;border-radius:6px;border:1px solid var(--ink);background:#FBFAF8;padding:0 5px;display:flex;align-items:center;justify-content:space-between;font-size:7px;font-weight:600;">
+            <span>简体中文</span><span style="width:10px;height:10px;border-radius:50%;background:var(--ink);color:#FFF;display:inline-flex;align-items:center;justify-content:center;font-size:6px;">✓</span>
+          </div>
+          <div style="height:20px;border-radius:6px;border:1px solid var(--line);padding:0 5px;display:flex;align-items:center;font-size:7px;color:#555;">繁体中文</div>
+        </div>
+        <div style="position:absolute;right:6px;top:6px;font-size:8.5px;font-weight:700;color:var(--emerald-text);background:#FFF;padding:2px 6px;border-radius:4px;">新版抽屉</div>
+      </div>
+      <div class="cmp-list">
+        <div class="cmp-title" style="color:var(--emerald-text);"><span class="diamond emerald"></span>新版 Atelier Vertex 抽屉系统</div>
+        <div class="cmp-bullet">✓ 统一底部 28dp 圆角纸感抽屉，建筑准星分割线 + 居中平衡</div>
+        <div class="cmp-bullet">✓ 实时支持中文 / 本地语 / 英文 / 代码多维检索并天蓝高亮</div>
+        <div class="cmp-bullet">✓ 浏览器语言支持优先级多选胶囊；分组页输入即出新建卡片</div>
+        <div class="cmp-bullet">✓ 120Hz 物理弹簧入场、把手跟手拉宽、弹性勾选与轻震反馈</div>
+      </div>
+    </div>`;
+}
+
+// ==================== MOUNT BOARDS ====================
+document.getElementById('b4-row').innerHTML = [
+  phoneShell('4A', '', 'IANA 时区抽屉', '大洲筛选 + 国旗 + UTC', screen4A_TimezoneBrowse()),
+  phoneShell('4B', 'accent', '时区实时搜索命中', '搜「土耳其」秒出高亮', screen4B_TimezoneSearch()),
+  phoneShell('4C', 'emerald', '浏览器语言多选抽屉', '优先级胶囊 + 搜「中文」', screen4C_LanguageMultiSearch()),
+  phoneShell('4D', 'accent', '界面语言多语种检索', '搜「日本」单选即用', screen4D_UiLanguageSearch()),
+].join('');
+
+document.getElementById('b5-row').innerHTML = [
+  phoneShell('5A', '', '出口国家抽屉', '大洲胶囊 + 本地名 + ISO', screen5A_CountryPicker()),
+  phoneShell('5B', 'accent', '所属分组 · 输入即新建', '搜无命中顶部自动建组', screen5B_GroupCreatePicker()),
+  phoneShell('5C', '', '轻量单选抽屉（搜索引擎）', '选项少自动紧凑无搜索', screen5C_CompactLightSheet()),
+  phoneShell('5D', 'emerald', '首页环境操作抽屉', '替代原左上角 ••• 菜单', screen5D_HomeActionSheet()),
+].join('');
+
+buildBoard6();
+
+const params = new URLSearchParams(location.search);
+const boardId = params.get('board') || '4';
+document.getElementById('board-' + boardId).classList.add('active');
+</script>
+</body>
+</html>

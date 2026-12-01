@@ -1,0 +1,2612 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PhoneBrowser V4 · Atelier Vertex 界面打板</title>
+<style>
+  @font-face {
+    font-family: 'AtelierSerif';
+    src: local('Noto Serif Bold'), url('file:///C:/Windows/Fonts/NotoSerif-Bold.ttf');
+    font-weight: 700;
+  }
+  @font-face {
+    font-family: 'AtelierSerifSC';
+    src: url('file:///C:/Windows/Fonts/NotoSerifSC-VF.ttf');
+    font-weight: 400 800;
+  }
+  @font-face {
+    font-family: 'AtelierSans';
+    src: url('file:///C:/Windows/Fonts/NotoSansSC-VF.ttf');
+    font-weight: 300 800;
+  }
+  @font-face {
+    font-family: 'AtelierMono';
+    src: url('file:///C:/Windows/Fonts/CascadiaMono.ttf');
+    font-weight: 400 700;
+  }
+
+  :root {
+    --paper: #FFFFFF;
+    --alabaster: #FAFAFA;
+    --warm-sand: #F6F4F0;
+    --board-bg: #F2F2EF;
+    --ink: #171717;
+    --ink2: #525252;
+    --ink3: #8C8C8C;
+    --line: #E8E8E8;
+    --line-soft: #F1F1F1;
+    --crosshair: #BDBDBD;
+    --sky: #2563EB;
+    --sky-soft: rgba(37, 99, 235, 0.085);
+    --sky-border: rgba(37, 99, 235, 0.20);
+    --emerald: #10B981;
+    --emerald-soft: rgba(16, 185, 129, 0.10);
+    --emerald-border: rgba(16, 185, 129, 0.30);
+    --emerald-text: #047857;
+    --amber: #EA580C;
+    --amber-soft: rgba(234, 88, 12, 0.10);
+    --amber-text: #B45309;
+    --rose: #E11D48;
+    --rose-soft: #FFF4F5;
+    --rose-border: #FECDD3;
+    --cloud: rgba(23, 23, 23, 0.065);
+    --seg-bg: #F3F3F5;
+
+    --serif: 'AtelierSerif', 'AtelierSerifSC', 'Georgia', serif;
+    --sans: 'AtelierSans', 'Segoe UI', sans-serif;
+    --mono: 'AtelierMono', 'Consolas', monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background: var(--board-bg);
+    font-family: var(--sans);
+    color: var(--ink);
+    overflow: hidden;
+  }
+
+  /* ===== EXHIBITION BOARD ===== */
+  .board {
+    width: 1764px;
+    padding: 34px 48px 38px;
+    background: var(--board-bg);
+    display: none;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .board.active {
+    display: flex;
+  }
+
+  .board-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #E2E2DE;
+    position: relative;
+  }
+  .board-header::before, .board-header::after {
+    content: '+';
+    position: absolute;
+    bottom: -9px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: #B4B4B0;
+    line-height: 1;
+  }
+  .board-header::before { left: -3px; }
+  .board-header::after { right: -3px; }
+
+  .bh-kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 1.4px;
+    color: var(--ink3);
+    text-transform: uppercase;
+    margin-bottom: 5px;
+  }
+  .bh-title {
+    font-family: var(--serif);
+    font-size: 25px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .bh-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    background: var(--ink);
+    color: #FFF;
+    padding: 3px 8px;
+    border-radius: 6px;
+    letter-spacing: 0.4px;
+  }
+  .bh-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .bh-pill {
+    font-size: 12px;
+    color: var(--ink2);
+    background: #FFFFFF;
+    border: 1px solid #E4E4E0;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+
+  .phones-row {
+    display: flex;
+    gap: 36px;
+    align-items: flex-start;
+  }
+
+  .phone-col {
+    width: 390px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .phone-caption {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0 4px;
+  }
+  .pc-main {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .pc-badge {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink2);
+    background: #E6E6E2;
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  .pc-badge.accent {
+    background: var(--sky-soft);
+    color: var(--sky);
+    border: 1px solid var(--sky-border);
+  }
+  .pc-badge.emerald {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+  }
+  .pc-sub {
+    font-size: 11.5px;
+    color: var(--ink3);
+    font-weight: 500;
+  }
+
+  /* ===== PHONE HARDWARE SHELL (390 x 868) ===== */
+  .phone {
+    width: 390px;
+    height: 868px;
+    background: var(--paper);
+    border-radius: 36px;
+    border: 3px solid #1E1E20;
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.06),
+      0 22px 46px -18px rgba(0, 0, 0, 0.16),
+      0 4px 12px -4px rgba(0, 0, 0, 0.06);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Android Status Bar */
+  .status-bar {
+    height: 36px;
+    padding: 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    position: relative;
+    background: var(--paper);
+    z-index: 20;
+  }
+  .sb-time {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: 0.2px;
+  }
+  .sb-camera {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #1C1C1E;
+    position: absolute;
+    left: 50%;
+    top: 12px;
+    transform: translateX(-50%);
+  }
+  .sb-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink);
+  }
+
+  .gesture-bar {
+    position: absolute;
+    bottom: 7px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 108px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(23, 23, 23, 0.18);
+    z-index: 80;
+  }
+
+  .screen-body {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+  }
+
+  /* ===== SHARED ATELIER VERTEX COMPONENTS ===== */
+  .pad-x { padding-left: 18px; padding-right: 18px; }
+
+  .diamond {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    transform: rotate(45deg);
+    flex-shrink: 0;
+  }
+  .diamond.sm { width: 5px; height: 5px; }
+  .diamond.emerald { background: var(--emerald); }
+  .diamond.rose { background: var(--rose); }
+  .diamond.amber { background: var(--amber); }
+  .diamond.muted { background: var(--ink3); }
+  .diamond.sky { background: var(--sky); }
+
+  /* 45° Swiss Hatch Divider */
+  .hatch-divider {
+    width: 100%;
+    height: 11px;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(23, 23, 23, 0.045) 0px,
+      rgba(23, 23, 23, 0.045) 1px,
+      transparent 1px,
+      transparent 8px
+    );
+    position: relative;
+    flex-shrink: 0;
+  }
+  .hatch-divider.crosshairs::before,
+  .hatch-divider.crosshairs::after {
+    content: '+';
+    position: absolute;
+    top: -8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1;
+    color: var(--crosshair);
+  }
+  .hatch-divider.crosshairs::before { left: 15px; }
+  .hatch-divider.crosshairs::after { right: 15px; }
+
+  /* Architectural Crosshair Frame */
+  .crosshair-wrap {
+    position: relative;
+  }
+  .ch-tick {
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .ch-tick::before, .ch-tick::after {
+    content: '';
+    position: absolute;
+    background: var(--crosshair);
+  }
+  .ch-tick::before { width: 8px; height: 1px; top: 3.5px; left: 0; }
+  .ch-tick::after { width: 1px; height: 8px; left: 3.5px; top: 0; }
+  .ch-tl { top: -4px; left: -4px; }
+  .ch-tr { top: -4px; right: -4px; }
+  .ch-bl { bottom: -4px; left: -4px; }
+  .ch-br { bottom: -4px; right: -4px; }
+
+  .group-header {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink3);
+    letter-spacing: 0.2px;
+    padding-left: 4px;
+    margin-bottom: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .swiss-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.025);
+    overflow: hidden;
+  }
+  .swiss-card.alabaster {
+    background: var(--alabaster);
+  }
+  .swiss-card.r14 { border-radius: 14px; }
+  .swiss-card.r16 { border-radius: 16px; }
+
+  .inset-divider {
+    height: 1px;
+    background: var(--line-soft);
+    margin-left: 14px;
+  }
+  .inset-divider.full { margin-left: 0; }
+
+  /* Buttons */
+  .btn-primary {
+    background: var(--ink);
+    color: #FFFFFF;
+    font-size: 12.5px;
+    font-weight: 500;
+    border-radius: 10px;
+    padding: 7px 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .btn-primary.pill { border-radius: 999px; padding: 7px 16px; }
+  .btn-primary.sm { padding: 6px 12px; font-size: 12px; }
+
+  .btn-secondary {
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    font-weight: 500;
+    border-radius: 9px;
+    padding: 6px 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .btn-secondary.pill { border-radius: 999px; }
+  .btn-secondary.rose {
+    color: var(--rose);
+    border-color: var(--rose-border);
+    background: var(--rose-soft);
+  }
+  .btn-secondary.sky {
+    color: var(--sky);
+    border-color: var(--sky-border);
+    background: var(--sky-soft);
+  }
+  .btn-secondary.full { width: 100%; padding: 9px 12px; font-size: 12.5px; }
+
+  .btn-sky {
+    width: 100%;
+    background: var(--sky-soft);
+    border: 1px solid var(--sky-border);
+    color: var(--sky);
+    border-radius: 10px;
+    padding: 8.5px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .circle-icon-btn {
+    width: 35px;
+    height: 35px;
+    border-radius: 50%;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink);
+    flex-shrink: 0;
+  }
+  .circle-icon-btn.dark {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+  }
+  .circle-icon-btn.sm { width: 32px; height: 32px; }
+
+  .rotate-chip {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink2);
+    flex-shrink: 0;
+  }
+
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .status-badge.emerald {
+    background: var(--emerald-soft);
+    border-color: transparent;
+    color: var(--emerald-text);
+    font-weight: 600;
+  }
+  .status-badge.amber {
+    background: var(--amber-soft);
+    border-color: transparent;
+    color: var(--amber-text);
+    font-weight: 600;
+  }
+  .status-badge.mini {
+    padding: 2px 7px;
+    font-size: 10px;
+    gap: 4px;
+  }
+
+  /* Country Flag Tile */
+  .flag-tile {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .flag-tile .flag-dot {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--paper);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ===== VERTICAL ACCORDION EXPANDING STACKED DECK ===== */
+  .deck-wrapper {
+    display: flex;
+    align-items: stretch;
+    gap: 9px;
+  }
+  .deck-stack {
+    flex: 1;
+    height: 216px; /* Fixed 128 + 44 + 44: ZERO layout shift! */
+    position: relative;
+  }
+  .deck-card {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    transition: all 0.25s ease;
+    overflow: hidden;
+  }
+  .deck-card.spine {
+    height: 44px;
+    background: var(--alabaster);
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    gap: 8px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+  }
+  .deck-card.spine.near {
+    background: #FCFCFD;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.045);
+  }
+  .deck-card.spine.tuck-top {
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+  }
+  .deck-card.spine.tuck-bottom {
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+  }
+  .deck-card.expanded {
+    height: 128px;
+    background: var(--paper);
+    border-color: #D8D8D8;
+    box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
+    padding: 13px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    z-index: 10;
+  }
+  .deck-card.expanded.colliding {
+    border-color: var(--rose-border);
+  }
+  .deck-card.expanded.live {
+    border-color: rgba(16, 185, 129, 0.45);
+  }
+  .deck-card.expanded.hover-active {
+    border-color: rgba(37, 99, 235, 0.35);
+    box-shadow: 0 12px 28px -8px rgba(37, 99, 235, 0.14), 0 2px 8px rgba(0, 0, 0, 0.05);
+  }
+
+  .spine-name {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .spine-device {
+    font-size: 11px;
+    color: var(--ink3);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  /* Vertical Micro-Rail Scrubber Indicator */
+  .deck-rail {
+    width: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 0;
+    flex-shrink: 0;
+  }
+  .rail-seg {
+    width: 3.5px;
+    height: 6px;
+    border-radius: 99px;
+    background: #DCDCD8;
+  }
+  .rail-seg.active {
+    height: 22px;
+    background: var(--ink);
+  }
+  .rail-seg.active.sky {
+    background: var(--sky);
+  }
+
+  /* Hover / Touch-Scrub Pointer Cue */
+  .touch-cue {
+    position: absolute;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgba(37, 99, 235, 0.12);
+    border: 1.5px solid rgba(37, 99, 235, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 30;
+    pointer-events: none;
+  }
+  .touch-cue::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: rgba(37, 99, 235, 0.80);
+    border: 1.5px solid #FFFFFF;
+  }
+  .cue-tag {
+    position: absolute;
+    background: var(--ink);
+    color: #FFFFFF;
+    font-size: 9.5px;
+    font-weight: 500;
+    padding: 2.5px 7.5px;
+    border-radius: 999px;
+    white-space: nowrap;
+    z-index: 31;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.16);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* Soft bottom scroll fade behind floating liquid glass dock */
+  .dock-fade {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 92px;
+    background: linear-gradient(to top, rgba(255,255,255,0.94) 24%, rgba(255,255,255,0));
+    z-index: 55;
+    pointer-events: none;
+  }
+
+  .pill-row.fade-right {
+    -webkit-mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+  }
+
+  /* ===== FLOATING LIQUID MILKY GLASS 2-TAB DOCK ===== */
+  .dock-wrap {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    z-index: 60;
+    pointer-events: none;
+  }
+  .dock-pill {
+    height: 58px;
+    width: 214px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.90);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(23, 23, 23, 0.09);
+    box-shadow:
+      0 14px 32px -10px rgba(23, 23, 23, 0.16),
+      0 2px 6px rgba(23, 23, 23, 0.05),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    padding: 5px;
+    display: flex;
+    align-items: stretch;
+  }
+  .dock-pill.compact {
+    width: 196px;
+  }
+  .dock-item {
+    flex: 1;
+    border-radius: 999px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5px;
+    color: var(--ink3);
+  }
+  .dock-item.active {
+    background: var(--cloud);
+    color: var(--ink);
+  }
+  .dock-label {
+    font-size: 10.5px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 3.5px;
+  }
+  .dock-item.active .dock-label {
+    font-weight: 600;
+  }
+  .dock-dot {
+    width: 3.5px;
+    height: 3.5px;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+  .dock-fab {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 14px 28px -8px rgba(23, 23, 23, 0.34),
+      0 2px 6px rgba(23, 23, 23, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ===== SEGMENTED CONTROLS & FORM ROWS ===== */
+  .seg-5 {
+    display: flex;
+    height: 38px;
+    background: var(--seg-bg);
+    border: 1px solid var(--line-soft);
+    border-radius: 12px;
+    padding: 3px;
+    flex-shrink: 0;
+  }
+  .seg-5-item {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12.5px;
+    color: var(--ink2);
+    border-radius: 9px;
+    font-weight: 400;
+  }
+  .seg-5-item.active {
+    background: var(--paper);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.08);
+    border: 0.6px solid rgba(0, 0, 0, 0.05);
+  }
+
+  .mini-seg {
+    display: inline-flex;
+    background: var(--seg-bg);
+    border: 0.6px solid var(--line-soft);
+    border-radius: 8.5px;
+    padding: 2px;
+    gap: 1.5px;
+    flex-shrink: 0;
+  }
+  .mini-seg-opt {
+    padding: 4px 8.5px;
+    border-radius: 6.5px;
+    font-size: 11px;
+    color: var(--ink2);
+    white-space: nowrap;
+    line-height: 1.15;
+  }
+  .mini-seg.tight .mini-seg-opt {
+    padding: 4px 6.5px;
+    font-size: 10.5px;
+  }
+  .mini-seg-opt.active {
+    background: var(--paper);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.09);
+  }
+
+  .inset-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9.5px 13px;
+    gap: 8px;
+    min-height: 39px;
+  }
+  .inset-row.compact {
+    padding: 7.5px 13px;
+    min-height: 35px;
+  }
+  .row-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .row-label.muted {
+    color: var(--ink2);
+    font-size: 12.5px;
+  }
+  .row-sub {
+    font-size: 10.5px;
+    color: var(--ink3);
+    margin-top: 1.5px;
+    white-space: nowrap;
+  }
+  .row-val {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ink);
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row-val.mono { font-family: var(--mono); font-size: 11.5px; }
+  .row-val.placeholder { color: var(--ink3); font-weight: 400; }
+
+  /* iOS / Vertex Toggle Switch */
+  .ios-switch {
+    width: 42px;
+    height: 24px;
+    border-radius: 999px;
+    background: #E2E2E6;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .ios-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.16);
+  }
+  .ios-switch.on {
+    background: var(--sky);
+  }
+  .ios-switch.on::after {
+    left: 20px;
+  }
+
+  /* Pill Chips */
+  .pill-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .mode-pill {
+    padding: 5.5px 11px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink2);
+    background: var(--paper);
+    border: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .mode-pill.active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+    font-weight: 600;
+  }
+  .mode-pill.cloud {
+    background: var(--cloud);
+    border-color: rgba(23, 23, 23, 0.12);
+    color: var(--ink);
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .chip-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 7px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .chip-tag.add {
+    border-style: dashed;
+    color: var(--ink3);
+  }
+  .hw-chip {
+    padding: 3.5px 9px;
+    border-radius: 7px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink2);
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+  }
+  .hw-chip.active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+    font-weight: 600;
+  }
+
+  /* Editor Top Bar */
+  .editor-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 16px 8px;
+    background: var(--paper);
+    flex-shrink: 0;
+  }
+  .editor-title {
+    font-family: var(--serif);
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  /* Collapsible Roxy Summary Card */
+  .summary-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px 14px;
+    padding: 8px 13px 11px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .sg-pair {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .sg-k { color: var(--ink3); flex-shrink: 0; }
+  .sg-v {
+    color: var(--ink);
+    font-family: var(--mono);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Bottom Sheet Modal Overlay */
+  .sheet-scrim {
+    position: absolute;
+    inset: 36px 0 0 0;
+    background: rgba(23, 23, 23, 0.34);
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+  .bottom-sheet {
+    background: var(--paper);
+    border-top-left-radius: 26px;
+    border-top-right-radius: 26px;
+    box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.14);
+    padding: 10px 18px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 99px;
+    background: #DCDCD8;
+    margin: 0 auto 2px;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sheet-title {
+    font-family: var(--serif);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+  }
+  .sheet-count {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink3);
+  }
+
+  .device-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 12px;
+    border-radius: 13px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+  }
+  .device-item.selected {
+    border-color: var(--ink);
+    background: #FCFCFB;
+  }
+  .device-icon-tile {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink);
+    flex-shrink: 0;
+  }
+  .device-item.selected .device-icon-tile {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+  }
+
+  .search-box {
+    height: 38px;
+    border-radius: 11px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    padding: 0 11px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink3);
+    font-size: 12.5px;
+  }
+
+  .alert-strip {
+    background: var(--rose-soft);
+    border: 1px solid var(--rose-border);
+    border-radius: 10px;
+    padding: 8px 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--rose);
+  }
+  .verify-strip {
+    background: var(--emerald-soft);
+    border: 1px solid var(--emerald-border);
+    border-radius: 10px;
+    padding: 7.5px 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--emerald-text);
+  }
+
+  /* Profile List Row Card */
+  .profile-row-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+
+  /* Board Footer Notes Strip */
+  .board-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 12px;
+    border-top: 1px solid #E2E2DE;
+    font-size: 12px;
+    color: var(--ink2);
+  }
+  .bf-items {
+    display: flex;
+    gap: 24px;
+    align-items: center;
+  }
+  .bf-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .bf-key {
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  /* Scroll Fade Indicator on Scrolled View */
+  .sticky-shadow {
+    border-bottom: 1px solid var(--line-soft);
+    box-shadow: 0 4px 10px -6px rgba(0, 0, 0, 0.08);
+    padding-bottom: 10px;
+  }
+
+  /* Mini Code Box */
+  .code-box {
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 11px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.55;
+    color: var(--ink2);
+    word-break: break-all;
+  }
+
+  /* SVG utility */
+  svg.ico {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  svg.ico.s14 { width: 14px; height: 14px; }
+  svg.ico.s15 { width: 15px; height: 15px; }
+  svg.ico.s18 { width: 18px; height: 18px; }
+  svg.ico.s19 { width: 19px; height: 19px; }
+  svg.ico.s20 { width: 20px; height: 20px; }
+
+  .flag-svg {
+    display: block;
+    border-radius: 3px;
+    overflow: hidden;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 0.5px rgba(0,0,0,0.08);
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== BOARD 1: 首页卡组交互 & 精简导航 & 监控页 ==================== -->
+<section class="board" id="board-1">
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · PHONEBROWSER V4 DESIGN PROOF</div>
+      <div class="bh-title">
+        <span class="bh-num">01</span>
+        首页固定纵序展开卡组 · 精简 2-Tab 玻璃导航 · 监控页能力承接
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">390×868 · 日光瑞士网格</span>
+      <span class="bh-pill">严格沿用既有 Token 与组件</span>
+      <span class="bh-pill">底栏含 A/B 对比</span>
+    </div>
+  </div>
+
+  <div class="phones-row" id="b1-row"></div>
+
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond sky"></span><span class="bf-key">防抖动展开机制</span><span>卡片 0/1/2 纵序固定，总高锁定 216dp，悬停/上下滑命中哪张即原位展开至 128dp，其余收折 44dp</span></div>
+      <div class="bf-item"><span class="diamond emerald"></span><span class="bf-key">导航精简</span><span>移除独立「代理」「机型」页，仅留「环境」「监控」；屏 1 展示方案 A（居中胶囊），屏 2 展示方案 B（胶囊+新建）</span></div>
+    </div>
+    <span style="font-family:var(--mono);font-size:11px;color:var(--ink3)">BOARD 1 / 3</span>
+  </div>
+</section>
+
+<!-- ==================== BOARD 2: 创建窗口 · 基础 + 机型弹层 + 代理 ==================== -->
+<section class="board" id="board-2">
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · ROXYBROWSER FULL PARITY</div>
+      <div class="bh-title">
+        <span class="bh-num">02</span>
+        创建窗口：基础与内核 · 机型选择弹层 · 代理配置与内聚代理库
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">5 段等宽切换（基础/代理/账号/指纹/偏好）</span>
+      <span class="bh-pill">折叠式实时概要卡</span>
+      <span class="bh-pill">原机型/代理页原地内聚</span>
+    </div>
+  </div>
+
+  <div class="phones-row" id="b2-row"></div>
+
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond emerald"></span><span class="bf-key">机型内聚</span><span>「基础」内置操作系统/版本/模拟机型卡片，点击弹出可按品牌筛选与搜索的 19 款真机库 BottomSheet</span></div>
+      <div class="bf-item"><span class="diamond sky"></span><span class="bf-key">代理内聚</span><span>支持 5 模式直切；已有代理/动态住宅/API 模式自带「管理/导入」入口，弹层直接批量粘贴导入或编辑模板</span></div>
+    </div>
+    <span style="font-family:var(--mono);font-size:11px;color:var(--ink3)">BOARD 2 / 3</span>
+  </div>
+</section>
+
+<!-- ==================== BOARD 3: 创建窗口 · 账号 + 指纹 + 偏好 ==================== -->
+<section class="board" id="board-3">
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · ROXYBROWSER FULL PARITY</div>
+      <div class="bh-title">
+        <span class="bh-num">03</span>
+        创建窗口：账号与 Cookie · 全量指纹矩阵 · 窗口偏好设置
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">内联极简分段开关</span>
+      <span class="bh-pill">二级标签 ≤ 12 字</span>
+      <span class="bh-pill">100% 对标 RoxyBrowser</span>
+    </div>
+  </div>
+
+  <div class="phones-row" id="b3-row"></div>
+
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond emerald"></span><span class="bf-key">全量指纹分卡组织</span><span>拆分为本地化与网络、渲染与媒体、硬件与设备身份、隐私与高级 4 组瑞士细线卡，拒绝拥挤</span></div>
+      <div class="bf-item"><span class="diamond sky"></span><span class="bf-key">偏好清晰分组</span><span>安全拦截、媒体省流（支持图片 KB 阈值）、启动自动清理、本地数据 4 卡独立排布</span></div>
+    </div>
+    <span style="font-family:var(--mono);font-size:11px;color:var(--ink3)">BOARD 3 / 3</span>
+  </div>
+</section>
+
+<script>
+// ==================== SVG ICONS & FLAGS ====================
+const ICONS = {
+  layers: `<svg class="ico s19" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>`,
+  monitor: `<svg class="ico s19" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>`,
+  plus: `<svg class="ico s19" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  plusSm: `<svg class="ico s14" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  batch: `<svg class="ico s16" viewBox="0 0 24 24"><rect x="8" y="2" width="13" height="13" rx="2.5"/><path d="M5 6H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/><line x1="14.5" y1="5.5" x2="14.5" y2="11.5"/><line x1="11.5" y1="8.5" x2="17.5" y2="8.5"/></svg>`,
+  search: `<svg class="ico s15" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+  sync: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
+  more: `<svg class="ico s18" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18" cy="12" r="1.2" fill="currentColor"/></svg>`,
+  back: `<svg class="ico s15" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>`,
+  chevR: `<svg class="ico s14" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>`,
+  chevD: `<svg class="ico s15" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>`,
+  chevU: `<svg class="ico s15" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>`,
+  dice: `<svg class="ico s16" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3.5"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/></svg>`,
+  phone: `<svg class="ico s18" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`,
+  close: `<svg class="ico s15" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  check: `<svg class="ico s14" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`,
+  radar: `<svg class="ico s15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 9 9"/><path d="M12 12l5-5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>`,
+  eye: `<svg class="ico s15" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+  upload: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+  download: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  stop: `<svg class="ico s14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>`,
+  clean: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 17l3-9h8l3 9"/><path d="M10 8V3h4v5"/></svg>`,
+  paste: `<svg class="ico s14" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>`,
+  sliders: `<svg class="ico s14" viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2" fill="#FFF"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2" fill="#FFF"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2" fill="#FFF"/></svg>`,
+  globe: `<svg class="ico s18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a13 13 0 0 1 0 18a13 13 0 0 1 0-18"/></svg>`,
+};
+
+function flagSVG(code, w = 22, h = 16) {
+  if (code === 'US') {
+    return `<svg class="flag-svg" width="${w}" height="${h}" viewBox="0 0 24 17">
+      <rect width="24" height="17" fill="#FFFFFF"/>
+      <rect y="0" width="24" height="1.35" fill="#B22234"/>
+      <rect y="2.65" width="24" height="1.35" fill="#B22234"/>
+      <rect y="5.3" width="24" height="1.35" fill="#B22234"/>
+      <rect y="7.95" width="24" height="1.35" fill="#B22234"/>
+      <rect y="10.6" width="24" height="1.35" fill="#B22234"/>
+      <rect y="13.25" width="24" height="1.35" fill="#B22234"/>
+      <rect y="15.65" width="24" height="1.35" fill="#B22234"/>
+      <rect width="10.5" height="9.2" fill="#3C3B6E"/>
+      <g fill="#FFF">
+        <circle cx="2" cy="2" r="0.55"/><circle cx="4.3" cy="2" r="0.55"/><circle cx="6.6" cy="2" r="0.55"/><circle cx="8.9" cy="2" r="0.55"/>
+        <circle cx="3.1" cy="3.7" r="0.55"/><circle cx="5.4" cy="3.7" r="0.55"/><circle cx="7.7" cy="3.7" r="0.55"/>
+        <circle cx="2" cy="5.4" r="0.55"/><circle cx="4.3" cy="5.4" r="0.55"/><circle cx="6.6" cy="5.4" r="0.55"/><circle cx="8.9" cy="5.4" r="0.55"/>
+        <circle cx="3.1" cy="7.1" r="0.55"/><circle cx="5.4" cy="7.1" r="0.55"/><circle cx="7.7" cy="7.1" r="0.55"/>
+      </g>
+    </svg>`;
+  }
+  if (code === 'TR') {
+    return `<svg class="flag-svg" width="${w}" height="${h}" viewBox="0 0 24 17">
+      <rect width="24" height="17" fill="#E30A17"/>
+      <circle cx="9.2" cy="8.5" r="4.2" fill="#FFFFFF"/>
+      <circle cx="10.4" cy="8.5" r="3.35" fill="#E30A17"/>
+      <polygon points="15.2,6.4 15.8,8.0 17.5,8.0 16.1,9.0 16.6,10.6 15.2,9.6 13.8,10.6 14.3,9.0 12.9,8.0 14.6,8.0" fill="#FFFFFF"/>
+    </svg>`;
+  }
+  if (code === 'JP') {
+    return `<svg class="flag-svg" width="${w}" height="${h}" viewBox="0 0 24 17">
+      <rect width="24" height="17" fill="#FFFFFF"/>
+      <circle cx="12" cy="8.5" r="4.6" fill="#BC002D"/>
+    </svg>`;
+  }
+  if (code === 'GB') {
+    return `<svg class="flag-svg" width="${w}" height="${h}" viewBox="0 0 24 17">
+      <rect width="24" height="17" fill="#012169"/>
+      <path d="M0,0 L24,17 M24,0 L0,17" stroke="#FFF" stroke-width="2.6"/>
+      <path d="M0,0 L24,17 M24,0 L0,17" stroke="#C8102E" stroke-width="1.2"/>
+      <path d="M12,0 V17 M0,8.5 H24" stroke="#FFF" stroke-width="4.2"/>
+      <path d="M12,0 V17 M0,8.5 H24" stroke="#C8102E" stroke-width="2.4"/>
+    </svg>`;
+  }
+  return ICONS.globe;
+}
+
+function flagTile(code, dotClass = null) {
+  return `
+    <div class="flag-tile">
+      ${flagSVG(code, 23, 16)}
+      ${dotClass ? `<div class="flag-dot"><span class="diamond ${dotClass}"></span></div>` : ''}
+    </div>`;
+}
+
+function statusBar() {
+  return `
+    <div class="status-bar">
+      <span class="sb-time">9:41</span>
+      <span class="sb-camera"></span>
+      <div class="sb-icons">
+        <svg width="14" height="11" viewBox="0 0 16 12" fill="currentColor">
+          <rect x="0" y="8" width="2.4" height="4" rx="0.6"/>
+          <rect x="4" y="5.5" width="2.4" height="6.5" rx="0.6"/>
+          <rect x="8" y="3" width="2.4" height="9" rx="0.6"/>
+          <rect x="12" y="0.5" width="2.4" height="11.5" rx="0.6"/>
+        </svg>
+        <svg width="14" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M1.5 4.2a9.5 9.5 0 0 1 13 0"/>
+          <path d="M4.2 7a5.6 5.6 0 0 1 7.6 0"/>
+          <circle cx="8" cy="10" r="1.1" fill="currentColor" stroke="none"/>
+        </svg>
+        <svg width="20" height="11" viewBox="0 0 24 12" fill="none">
+          <rect x="0.8" y="1" width="19.4" height="10" rx="2.6" stroke="currentColor" stroke-width="1.4"/>
+          <rect x="2.6" y="2.8" width="13.5" height="6.4" rx="1.2" fill="currentColor"/>
+          <rect x="21.2" y="3.8" width="1.8" height="4.4" rx="0.8" fill="currentColor"/>
+        </svg>
+      </div>
+    </div>`;
+}
+
+function crosshairsHTML() {
+  return `<span class="ch-tick ch-tl"></span><span class="ch-tick ch-tr"></span><span class="ch-tick ch-bl"></span><span class="ch-tick ch-br"></span>`;
+}
+
+function phoneShell(badgeText, badgeClass, title, sub, innerHTML) {
+  return `
+    <div class="phone-col">
+      <div class="phone-caption">
+        <span class="pc-main"><span class="pc-badge ${badgeClass}">${badgeText}</span>${title}</span>
+        <span class="pc-sub">${sub}</span>
+      </div>
+      <div class="phone">
+        ${statusBar()}
+        <div class="screen-body">${innerHTML}</div>
+        <div class="gesture-bar"></div>
+      </div>
+    </div>`;
+}
+
+function floatingDock(activeTab = 0, variant = 'A') {
+  const pillClass = variant === 'B' ? 'dock-pill compact' : 'dock-pill';
+  return `
+    <div class="dock-fade"></div>
+    <div class="dock-wrap">
+      <div class="${pillClass}">
+        <div class="dock-item ${activeTab === 0 ? 'active' : ''}">
+          ${ICONS.layers}
+          <span class="dock-label">环境${activeTab === 0 ? '<span class="dock-dot"></span>' : ''}</span>
+        </div>
+        <div class="dock-item ${activeTab === 1 ? 'active' : ''}">
+          ${ICONS.monitor}
+          <span class="dock-label">监控${activeTab === 1 ? '<span class="dock-dot"></span>' : ''}</span>
+        </div>
+      </div>
+      ${variant === 'B' ? `<div class="dock-fab">${ICONS.plus}</div>` : ''}
+    </div>`;
+}
+
+// ==================== BOARD 1 BUILDERS ====================
+const DECK_DATA = [
+  {
+    code: 'TR',
+    name: '美区-TikTok-01',
+    device: 'Google Pixel 8',
+    ip: '185.92.14.66 · 142ms',
+    live: true,
+    colliding: false,
+    btn: '切回'
+  },
+  {
+    code: 'US',
+    name: 'Samsung-SM-A556E-12',
+    device: 'Samsung SM-A556E',
+    ip: '45.132.88.21 · 182ms',
+    live: false,
+    colliding: false,
+    btn: '启动'
+  },
+  {
+    code: 'US',
+    name: 'Sony-XQ-EC72-48',
+    device: 'Sony XQ-EC72',
+    ip: '198.200.49.129 · 436ms',
+    live: false,
+    colliding: true,
+    btn: '启动'
+  }
+];
+
+function renderHomeScreen(activeIdx, dockVariant, showHoverCue = false) {
+  // Compute fixed-order vertical geometry (total 216px = 128 + 44 + 44)
+  let y = 0;
+  const cardsHTML = DECK_DATA.map((p, idx) => {
+    const isExpanded = idx === activeIdx;
+    const h = isExpanded ? 128 : 44;
+    const dist = Math.abs(idx - activeIdx);
+    const scaleX = isExpanded ? 1 : (dist === 1 ? 0.976 : 0.952);
+    const topPos = y;
+    y += h;
+
+    if (!isExpanded) {
+      const isAbove = idx < activeIdx;
+      const cls = `deck-card spine ${dist === 1 ? 'near' : ''} ${isAbove ? 'tuck-top' : 'tuck-bottom'}`;
+      return `
+        <div class="${cls}" style="top:${topPos}px; transform: scaleX(${scaleX}); z-index:${5 - dist};">
+          ${flagSVG(p.code, 18, 13)}
+          <span class="spine-name">${p.name}</span>
+          <span class="spine-device">${p.device}</span>
+        </div>`;
+    } else {
+      const stateCls = showHoverCue
+        ? 'hover-active'
+        : (p.live ? 'live' : (p.colliding ? 'colliding' : ''));
+      const dotCls = p.live ? 'emerald' : (p.colliding ? 'rose' : null);
+      return `
+        <div class="deck-card expanded ${stateCls}" style="top:${topPos}px;">
+          <div style="display:flex;align-items:center;gap:11px;">
+            ${flagTile(p.code, dotCls)}
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:14.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</div>
+              <div style="font-size:12px;color:var(--ink2);margin-top:1.5px;">${p.device}</div>
+            </div>
+            ${p.live ? `<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--emerald-text);">运行中<span style="width:5px;height:5px;border-radius:50%;background:var(--emerald);display:inline-block;"></span></span>` : ''}
+            <span style="color:var(--ink3);display:inline-flex;">${ICONS.more}</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-family:var(--mono);font-size:11.5px;color:${p.colliding ? 'var(--rose)' : 'var(--ink3)'};">${p.ip}</span>
+            <div style="display:flex;align-items:center;gap:7px;">
+              <span class="rotate-chip">${ICONS.sync}</span>
+              <span class="btn-primary sm" style="padding:7px 15px;">${p.btn}</span>
+            </div>
+          </div>
+        </div>`;
+    }
+  }).join('');
+
+  const railHTML = [0, 1, 2].map(i =>
+    `<span class="rail-seg ${i === activeIdx ? 'active' + (showHoverCue ? ' sky' : '') : ''}"></span>`
+  ).join('');
+
+  let cueHTML = '';
+  if (showHoverCue && activeIdx === 1) {
+    cueHTML = `
+      <div class="touch-cue" style="left:212px;top:98px;"></div>
+      <div class="cue-tag" style="left:72px;top:101px;"><span class="diamond sky sm"></span>悬停/上滑命中 · 原位展开</div>`;
+  } else if (showHoverCue && activeIdx === 0) {
+    cueHTML = `
+      <div class="touch-cue" style="left:212px;top:54px;"></div>
+      <div class="cue-tag" style="left:72px;top:57px;"><span class="diamond emerald sm"></span>滑至顶卡 · 下方双脊收折</div>`;
+  }
+
+  return `
+    <div style="padding:8px 18px 14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span class="status-badge">
+          <span class="diamond ${activeIdx === 0 ? 'emerald' : 'muted'}"></span>
+          ${activeIdx === 0 ? '1 运行中 · TR 142ms' : '就绪 · 独立内核'}
+        </span>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="circle-icon-btn">${ICONS.batch}</span>
+          ${dockVariant === 'A' ? `<span class="circle-icon-btn dark">${ICONS.plus}</span>` : ''}
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-top:12px;">
+        <span style="font-family:var(--serif);font-size:28px;font-weight:700;letter-spacing:-0.6px;line-height:1.1;">PhoneBrowser</span>
+        <span class="status-badge" style="color:var(--ink2);padding:3.5px 10px;">5 环境</span>
+      </div>
+
+      <div style="margin-top:14px;position:relative;">
+        <div class="deck-wrapper">
+          <div class="deck-stack">
+            ${cardsHTML}
+            ${cueHTML}
+          </div>
+          <div class="deck-rail">${railHTML}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hatch-divider crosshairs"></div>
+
+    <div style="padding:12px 18px 0;display:flex;flex-direction:column;gap:9px;">
+      <div class="search-box">
+        ${ICONS.search}
+        <span>搜索环境、国家或设备</span>
+      </div>
+
+      <div class="pill-row">
+        <span class="mode-pill cloud">全部<span class="dock-dot"></span></span>
+        <span class="mode-pill">社媒矩阵</span>
+        <span class="mode-pill">跨境电商</span>
+        <span class="mode-pill">默认分组</span>
+      </div>
+
+      <div class="alert-strip">
+        <span style="display:flex;align-items:center;gap:7px;font-weight:500;">
+          <span class="diamond rose"></span>2 个环境共享出口 IP
+        </span>
+        <span style="font-weight:600;">一键换 IP ›</span>
+      </div>
+
+      <div class="profile-row-card">
+        ${flagTile('GB', null)}
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:13.5px;font-weight:600;color:var(--ink);">英区-Amazon-04</div>
+          <div style="font-size:11.5px;color:var(--ink3);margin-top:1px;">Xiaomi 14 Ultra</div>
+        </div>
+        <span class="rotate-chip">${ICONS.sync}</span>
+        <span class="btn-secondary">启动</span>
+        <span style="color:var(--ink3);display:inline-flex;">${ICONS.more}</span>
+      </div>
+
+      <div class="profile-row-card">
+        ${flagTile('JP', null)}
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:13.5px;font-weight:600;color:var(--ink);">日区-Shopee-02</div>
+          <div style="font-size:11.5px;color:var(--ink3);margin-top:1px;">OnePlus CPH2581</div>
+        </div>
+        <span class="rotate-chip">${ICONS.sync}</span>
+        <span class="btn-secondary">启动</span>
+        <span style="color:var(--ink3);display:inline-flex;">${ICONS.more}</span>
+      </div>
+    </div>
+
+    ${floatingDock(0, dockVariant)}
+  `;
+}
+
+function renderMonitorScreen() {
+  return `
+    <div style="padding:10px 18px 0;display:flex;flex-direction:column;gap:12px;">
+      <!-- Top Header -->
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span style="font-family:var(--serif);font-size:27px;font-weight:700;letter-spacing:-0.5px;">监控</span>
+        <span class="status-badge emerald"><span class="diamond emerald sm"></span>引擎就绪</span>
+      </div>
+
+      <!-- 2-Column Bento Metric Box with + Crosshairs -->
+      <div class="crosshair-wrap">
+        ${crosshairsHTML()}
+        <div class="swiss-card r16" style="display:flex;">
+          <div style="flex:1;padding:12px 13px;display:flex;flex-direction:column;gap:4px;">
+            <span style="font-size:11px;color:var(--ink3);">隔离进程</span>
+            <div style="display:flex;align-items:baseline;gap:2px;">
+              <span style="font-family:var(--mono);font-size:21px;font-weight:700;">1</span>
+              <span style="font-family:var(--mono);font-size:12.5px;color:var(--ink3);">/3</span>
+            </div>
+            <span style="font-size:11.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">美区-TikTok-01</span>
+          </div>
+          <div style="width:1px;background:var(--line);margin:10px 0;"></div>
+          <div style="flex:1;padding:12px 13px;display:flex;flex-direction:column;gap:4px;">
+            <span style="font-size:11px;color:var(--ink3);">隧道流量</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span style="font-family:var(--mono);font-size:17px;font-weight:700;">18.4MB</span>
+              <svg width="34" height="16" viewBox="0 0 34 16" fill="none">
+                <polyline points="1,13 7,9 14,11 20,5 27,7 33,2" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">端口 :10841</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hatch-divider" style="margin:12px 0;"></div>
+
+    <div style="padding:0 18px;display:flex;flex-direction:column;gap:11px;">
+      <!-- Active Tunnel -->
+      <div>
+        <div class="group-header"><span>活跃隧道</span></div>
+        <div class="swiss-card">
+          <div style="padding:10px 13px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:13.5px;font-weight:600;">美区-TikTok-01</div>
+              <div style="font-family:var(--mono);font-size:11px;color:var(--ink3);margin-top:2px;">185.92.14.66 · TR 142ms</div>
+            </div>
+            <span class="rotate-chip">${ICONS.sync}</span>
+            <span class="btn-secondary rose">断开</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Migrated Fingerprint Self-Check Card -->
+      <div>
+        <div class="group-header">
+          <span>指纹自检</span>
+          <span style="font-size:10.5px;color:var(--sky);font-weight:500;">自「机型」迁入</span>
+        </div>
+        <div class="crosshair-wrap">
+          ${crosshairsHTML()}
+          <div class="swiss-card">
+            <div class="inset-row compact">
+              <span class="row-label muted">测试环境</span>
+              <span class="row-val" style="display:inline-flex;align-items:center;gap:3px;">美区-TikTok-01 <span style="color:var(--ink3);display:inline-flex;">${ICONS.chevR}</span></span>
+            </div>
+            <div class="inset-divider"></div>
+            <div style="padding:9px 11px;display:flex;align-items:center;gap:5px;flex-wrap:nowrap;">
+              <span class="btn-secondary pill" style="padding:4px 8px;font-size:10.5px;">BrowserLeaks</span>
+              <span class="btn-secondary pill" style="padding:4px 8px;font-size:10.5px;">Iphey</span>
+              <span class="btn-secondary pill" style="padding:4px 8px;font-size:10.5px;">Pixelscan</span>
+              <span class="btn-secondary pill" style="padding:4px 8px;font-size:10.5px;">CreepJS</span>
+              <span class="btn-secondary pill" style="padding:4px 8px;font-size:10.5px;">Whoer</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pre-Proxy Relay -->
+      <div>
+        <div class="group-header"><span>前置中转</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <div>
+              <div class="row-label">链式代理</div>
+              <div class="row-sub">无需全局 VPN</div>
+            </div>
+            <div class="ios-switch"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label muted">中转地址</span>
+            <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+              <span class="row-val mono placeholder">127.0.0.1:7890</span>
+              <span class="btn-secondary" style="padding:4px 9px;font-size:11px;">保存</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Migrated Backup & Maintenance -->
+      <div>
+        <div class="group-header">
+          <span>备份与维护</span>
+          <span style="font-size:10.5px;color:var(--sky);font-weight:500;">含配置导入导出</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <span class="btn-secondary" style="padding:8.5px 10px;">${ICONS.upload}导出备份</span>
+          <span class="btn-secondary" style="padding:8.5px 10px;">${ICONS.download}恢复备份</span>
+          <span class="btn-secondary" style="padding:8.5px 10px;">${ICONS.clean}清空缓存</span>
+          <span class="btn-secondary rose" style="padding:8.5px 10px;">${ICONS.stop}停止隧道</span>
+        </div>
+      </div>
+
+      <!-- Compact Runtime Logs -->
+      <div>
+        <div class="group-header"><span>运行日志</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <span style="font-size:11.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">美区-TikTok-01 · 隧道已就绪</span>
+            <span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">15:42</span>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span style="font-size:11.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Sony-XQ-EC72-48 · 已换出口 IP</span>
+            <span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">15:39</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    ${floatingDock(1, 'A')}
+  `;
+}
+
+// ==================== SHARED EDITOR HEADER + SUMMARY + 5-TAB BAR ====================
+function editorChrome(activeTabIdx, summaryExpanded = false, isScrolled = false) {
+  const tabs = ['基础', '代理', '账号', '指纹', '偏好'];
+  const segHTML = tabs.map((t, i) =>
+    `<div class="seg-5-item ${i === activeTabIdx ? 'active' : ''}">${t}</div>`
+  ).join('');
+
+  const summaryHTML = isScrolled ? '' : `
+    <div class="crosshair-wrap" style="margin-bottom:10px;">
+      ${crosshairsHTML()}
+      <div class="swiss-card r14 ${summaryExpanded ? 'alabaster' : ''}">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px;gap:8px;">
+          <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1;">
+            <span class="diamond emerald"></span>
+            <span style="font-size:12px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              Pixel 8  |  SOCKS5 US  |  全绿防护
+            </span>
+          </div>
+          <span style="color:var(--ink3);display:inline-flex;">${summaryExpanded ? ICONS.chevU : ICONS.chevD}</span>
+        </div>
+        ${summaryExpanded ? `
+          <div class="summary-grid">
+            <div class="sg-pair"><span class="sg-k">内核</span><span class="sg-v">Firefox 136</span></div>
+            <div class="sg-pair"><span class="sg-k">系统</span><span class="sg-v">Android 15</span></div>
+            <div class="sg-pair"><span class="sg-k">本地化</span><span class="sg-v">随IP · en-US</span></div>
+            <div class="sg-pair"><span class="sg-k">WebRTC</span><span class="sg-v">替换</span></div>
+            <div class="sg-pair"><span class="sg-k">GPU</span><span class="sg-v">Mali-G715</span></div>
+            <div class="sg-pair"><span class="sg-k">Canvas/GL</span><span class="sg-v">噪点 · 噪点</span></div>
+            <div class="sg-pair"><span class="sg-k">Seed</span><span class="sg-v">#849201</span></div>
+            <div class="sg-pair" style="justify-content:flex-end;"><span style="color:var(--sky);font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:3px;">${ICONS.sync}一键随机</span></div>
+          </div>` : ''}
+      </div>
+    </div>`;
+
+  return `
+    <div class="editor-topbar">
+      <span class="back-btn">${ICONS.back}返回</span>
+      <span class="editor-title">创建窗口</span>
+      <div style="display:flex;align-items:center;gap:7px;">
+        <span class="circle-icon-btn sm">${ICONS.dice}</span>
+        <span class="btn-primary pill" style="padding:6px 14px;font-size:12.5px;">创建</span>
+      </div>
+    </div>
+    <div class="pad-x ${isScrolled ? 'sticky-shadow' : ''}" style="padding-top:2px;">
+      ${summaryHTML}
+      <div class="seg-5">${segHTML}</div>
+    </div>`;
+}
+
+function miniSeg(options, activeIdx, tight = false) {
+  return `<div class="mini-seg ${tight ? 'tight' : ''}">` +
+    options.map((o, i) => `<span class="mini-seg-opt ${i === activeIdx ? 'active' : ''}">${o}</span>`).join('') +
+    `</div>`;
+}
+
+// ==================== BOARD 2 BUILDERS ====================
+function renderEditorBasic(showExpandedSummary = true) {
+  return `
+    ${editorChrome(0, showExpandedSummary)}
+    <div style="padding:11px 18px 0;display:flex;flex-direction:column;gap:11px;">
+      <!-- 基础信息 -->
+      <div>
+        <div class="group-header"><span>基础信息</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <span class="row-label muted">窗口名称</span>
+            <span class="row-val">美区-TikTok-01</span>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label muted">所属分组</span>
+            <span class="row-val" style="display:inline-flex;align-items:center;gap:2px;">社媒矩阵 <span style="color:var(--ink3);display:inline-flex;">${ICONS.chevR}</span></span>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label muted">标签</span>
+            <div style="display:flex;align-items:center;gap:5px;">
+              <span class="chip-tag">主力 ×</span>
+              <span class="chip-tag">美区 ×</span>
+              <span class="chip-tag add">+ 添加</span>
+            </div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label muted">备注</span>
+            <span class="row-val placeholder">选填</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 设备与内核 -->
+      <div>
+        <div class="group-header">
+          <span>设备与内核</span>
+          <span style="font-size:10.5px;color:var(--emerald-text);font-weight:500;">内置 19 款真机库</span>
+        </div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <span class="row-label muted">浏览器内核</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="row-val mono">Firefox 136</span>
+              <span class="status-badge emerald mini"><span class="diamond emerald sm"></span>原生全绿</span>
+            </div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label muted">操作系统</span>
+            ${miniSeg(['Android', 'iOS 模拟'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label muted">系统版本</span>
+            ${miniSeg(['15', '14', '13'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <!-- Hero Simulated Device Row -->
+          <div style="display:flex;align-items:center;gap:10px;padding:10px 13px;background:#FCFCFB;">
+            <div class="device-icon-tile">${ICONS.phone}</div>
+            <div style="flex:1;min-width:0;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span style="font-size:13.5px;font-weight:600;color:var(--ink);">Google Pixel 8</span>
+                <span class="status-badge emerald mini"><span class="diamond emerald sm"></span>全绿</span>
+              </div>
+              <div style="font-family:var(--mono);font-size:10.5px;color:var(--ink3);margin-top:2px;">412×915 · 8核 · Mali-G715</div>
+            </div>
+            <span style="font-size:11px;color:var(--sky);font-weight:600;display:inline-flex;align-items:center;gap:2px;">更换${ICONS.chevR}</span>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label muted">User-Agent</span>
+            <div style="display:flex;align-items:center;gap:6px;min-width:0;max-width:210px;">
+              <span class="row-val mono" style="color:var(--ink2);font-size:10.5px;">Android 15; rv:136.0…</span>
+              <span style="color:var(--ink2);display:inline-flex;">${ICONS.sync}</span>
+              <span style="font-size:11px;color:var(--ink3);white-space:nowrap;">展开</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 启动配置 -->
+      <div>
+        <div class="group-header"><span>启动配置</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <span class="row-label muted">默认网址</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="row-val mono">tiktok.com 等 2 项</span>
+              <span style="font-size:11px;color:var(--sky);font-weight:600;">+ 添加</span>
+            </div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label muted">搜索引擎</span>
+            <span class="row-val" style="display:inline-flex;align-items:center;gap:2px;">Google <span style="color:var(--ink3);display:inline-flex;">${ICONS.chevR}</span></span>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderDevicePickerSheet() {
+  const devices = [
+    { name: 'Google Pixel 8', spec: 'Android 15 · 412×915 · 8核 · Mali-G715', green: true, selected: true },
+    { name: 'Google Pixel 9 Pro', spec: 'Android 15 · 427×952 · 8核 · Mali-G715', green: true, selected: false },
+    { name: 'Samsung SM-S928U', spec: 'Android 15 · 412×891 · 8核 · Adreno 750', green: true, selected: false },
+    { name: 'Xiaomi 14 Ultra', spec: 'Android 15 · 412×915 · 8核 · Adreno 750', green: true, selected: false },
+    { name: 'Sony XQ-EC72', spec: 'Android 14 · 384×832 · 8核 · Adreno 750', green: true, selected: false },
+    { name: 'Apple iPhone 16 Pro', spec: 'iOS 18.1 · 402×874 · 6核 · Apple GPU', green: false, selected: false },
+  ];
+
+  const rowsHTML = devices.map(d => `
+    <div class="device-item ${d.selected ? 'selected' : ''}">
+      <div class="device-icon-tile">${ICONS.phone}</div>
+      <div style="flex:1;min-width:0;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span style="font-size:13.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${d.name}</span>
+          <span class="status-badge ${d.green ? 'emerald' : 'amber'} mini">
+            <span class="diamond ${d.green ? 'emerald' : 'amber'} sm"></span>${d.green ? '全绿' : '跨内核'}
+          </span>
+        </div>
+        <div style="font-family:var(--mono);font-size:10.5px;color:var(--ink3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${d.spec}</div>
+      </div>
+      ${d.selected
+        ? `<span style="width:22px;height:22px;border-radius:50%;background:var(--ink);color:#FFF;display:inline-flex;align-items:center;justify-content:center;">${ICONS.check}</span>`
+        : `<span style="width:22px;height:22px;border-radius:50%;border:1px solid var(--line);display:inline-flex;"></span>`
+      }
+    </div>`).join('');
+
+  return `
+    ${renderEditorBasic(false)}
+    <div class="sheet-scrim">
+      <div class="bottom-sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <div class="sheet-title">选择模拟机型 <span class="sheet-count">19</span></div>
+          <span class="circle-icon-btn sm">${ICONS.close}</span>
+        </div>
+
+        <div class="search-box">
+          ${ICONS.search}
+          <span>搜索品牌、型号或 GPU</span>
+        </div>
+
+        <div class="pill-row fade-right">
+          <span class="mode-pill cloud" style="padding:4.5px 10px;">全部<span class="dock-dot"></span></span>
+          <span class="mode-pill" style="padding:4.5px 10px;">Google</span>
+          <span class="mode-pill" style="padding:4.5px 10px;">Samsung</span>
+          <span class="mode-pill" style="padding:4.5px 10px;">Xiaomi</span>
+          <span class="mode-pill" style="padding:4.5px 10px;">Sony</span>
+          <span class="mode-pill" style="padding:4.5px 10px;">Apple</span>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          ${rowsHTML}
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;padding-top:3px;">
+          <span style="font-size:11px;color:var(--ink3);display:inline-flex;align-items:center;gap:5px;">
+            <span class="diamond emerald sm"></span>安卓机型原生同源全绿
+          </span>
+          <span style="font-size:11.5px;color:var(--sky);font-weight:600;display:inline-flex;align-items:center;gap:4px;">${ICONS.dice}随机机型</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderEditorProxyCustom() {
+  return `
+    ${editorChrome(1, false)}
+    <div style="padding:11px 18px 0;display:flex;flex-direction:column;gap:10px;">
+      <!-- 5 Mode Pills -->
+      <div class="pill-row" style="gap:5px;">
+        <span class="mode-pill" style="padding:5px 10px;">直连</span>
+        <span class="mode-pill active" style="padding:5px 10px;">自定义</span>
+        <span class="mode-pill" style="padding:5px 10px;">已有代理</span>
+        <span class="mode-pill" style="padding:5px 10px;">动态住宅</span>
+        <span class="mode-pill" style="padding:5px 10px;">API 提取</span>
+      </div>
+
+      <!-- Custom Proxy Card -->
+      <div class="swiss-card">
+        <div class="inset-row compact">
+          <span class="row-label muted">快捷粘贴</span>
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+            <span class="row-val mono placeholder">host:port:user:pass</span>
+            <span class="btn-secondary" style="padding:3.5px 8.5px;font-size:11px;">解析</span>
+          </div>
+        </div>
+        <div class="inset-divider"></div>
+        <div class="inset-row compact">
+          <span class="row-label muted">代理协议</span>
+          ${miniSeg(['SOCKS5', 'HTTP', 'HTTPS'], 0)}
+        </div>
+        <div class="inset-divider"></div>
+        <div class="inset-row compact">
+          <span class="row-label muted">IP 类型</span>
+          ${miniSeg(['IPv4', 'IPv6'], 0)}
+        </div>
+        <div class="inset-divider"></div>
+        <div class="inset-row compact">
+          <span class="row-label muted">主机地址</span>
+          <span class="row-val mono">us-west.arxlabs.io</span>
+        </div>
+        <div class="inset-divider"></div>
+        <div class="inset-row compact">
+          <span class="row-label muted">端口</span>
+          <span class="row-val mono">10808</span>
+        </div>
+        <div class="inset-divider"></div>
+        <div class="inset-row compact">
+          <span class="row-label muted">用户名</span>
+          <span class="row-val mono">user_us_sid892</span>
+        </div>
+        <div class="inset-divider"></div>
+        <div class="inset-row compact">
+          <span class="row-label muted">密码</span>
+          <span class="row-val mono">••••••••••••</span>
+        </div>
+        <div class="inset-divider"></div>
+        <div class="inset-row compact">
+          <span class="row-label muted">刷新链接</span>
+          <span class="row-val mono placeholder">4G/5G Webhook 选填</span>
+        </div>
+        <div class="inset-divider"></div>
+        <div class="inset-row compact">
+          <span class="row-label muted">查询渠道</span>
+          <span class="row-val mono" style="display:inline-flex;align-items:center;gap:3px;">ipwho.is <span style="color:var(--ink3);display:inline-flex;">${ICONS.chevR}</span></span>
+        </div>
+
+        <div style="padding:8px 13px 11px;display:flex;flex-direction:column;gap:7px;">
+          <div class="btn-sky">${ICONS.radar}检查代理</div>
+          <div class="verify-strip">
+            <span style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              <span class="diamond emerald"></span>198.200.49.129 · US · Comcast
+            </span>
+            <span style="font-weight:700;flex-shrink:0;">168ms</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Anti-Leak Card -->
+      <div>
+        <div class="group-header"><span>防泄漏保护</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <div>
+              <div class="row-label">断网熔断</div>
+              <div class="row-sub">代理失效不走直连</div>
+            </div>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">远端 DNS</span>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">禁用 QUIC</span>
+            <div class="ios-switch on"></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderEditorProxyPoolSheet() {
+  return `
+    ${editorChrome(1, false)}
+    <div style="padding:11px 18px 0;display:flex;flex-direction:column;gap:10px;">
+      <!-- 5 Mode Pills: 已有代理 active -->
+      <div class="pill-row" style="gap:5px;">
+        <span class="mode-pill" style="padding:5px 10px;">直连</span>
+        <span class="mode-pill" style="padding:5px 10px;">自定义</span>
+        <span class="mode-pill active" style="padding:5px 10px;">已有代理</span>
+        <span class="mode-pill" style="padding:5px 10px;">动态住宅</span>
+        <span class="mode-pill" style="padding:5px 10px;">API 提取</span>
+      </div>
+
+      <!-- Inline Proxy Selector + Manage/Import Button -->
+      <div class="swiss-card">
+        <div class="inset-row">
+          <span class="row-label muted">代理节点</span>
+          <div style="display:flex;align-items:center;gap:7px;">
+            <span class="row-val">美西住宅-01</span>
+            <span class="btn-secondary sky" style="padding:4px 9px;font-size:11px;">${ICONS.sliders}管理/导入</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Overlaid Proxy Library Management BottomSheet -->
+    <div class="sheet-scrim" style="background:rgba(23,23,23,0.26);">
+      <div class="bottom-sheet" style="height:596px;justify-content:flex-start;">
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <div class="sheet-title">代理库管理 <span class="sheet-count">12</span></div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="btn-secondary" style="padding:5px 9px;font-size:11px;">${ICONS.paste}剪贴板</span>
+            <span class="btn-primary sm" style="padding:5px 10px;font-size:11px;">${ICONS.plusSm}批量导入</span>
+          </div>
+        </div>
+
+        <div class="seg-5" style="height:35px;">
+          <div class="seg-5-item active" style="font-size:12px;">已有节点</div>
+          <div class="seg-5-item" style="font-size:12px;">动态模板</div>
+          <div class="seg-5-item" style="font-size:12px;">API 提取源</div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:2px;">
+          <div class="device-item selected" style="padding:10px 12px;">
+            <div style="flex:1;min-width:0;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="chip-tag" style="font-family:var(--mono);font-size:9.5px;padding:1.5px 5.5px;">SOCKS5</span>
+                <span style="font-size:13.5px;font-weight:600;">美西住宅-01</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:3px;">
+                <span class="diamond emerald sm"></span>
+                <span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">198.200.49.129 · US · 168ms</span>
+              </div>
+            </div>
+            <span class="btn-secondary" style="padding:4.5px 9px;font-size:11px;">测速</span>
+            <span class="btn-primary sm" style="padding:4.5px 10px;font-size:11px;">已选</span>
+          </div>
+
+          <div class="device-item" style="padding:10px 12px;">
+            <div style="flex:1;min-width:0;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="chip-tag" style="font-family:var(--mono);font-size:9.5px;padding:1.5px 5.5px;">HTTP</span>
+                <span style="font-size:13.5px;font-weight:600;">东京原生-02</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:3px;">
+                <span class="diamond emerald sm"></span>
+                <span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">103.84.12.5 · JP · 94ms</span>
+              </div>
+            </div>
+            <span class="btn-secondary" style="padding:4.5px 9px;font-size:11px;">测速</span>
+            <span class="btn-secondary" style="padding:4.5px 10px;font-size:11px;">选用</span>
+          </div>
+
+          <div class="device-item" style="padding:10px 12px;">
+            <div style="flex:1;min-width:0;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="chip-tag" style="font-family:var(--mono);font-size:9.5px;padding:1.5px 5.5px;">SOCKS5</span>
+                <span style="font-size:13.5px;font-weight:600;">伦敦静态-03</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:3px;">
+                <span class="diamond emerald sm"></span>
+                <span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">82.45.19.104 · GB · 214ms</span>
+              </div>
+            </div>
+            <span class="btn-secondary" style="padding:4.5px 9px;font-size:11px;">测速</span>
+            <span class="btn-secondary" style="padding:4.5px 10px;font-size:11px;">选用</span>
+          </div>
+
+          <!-- Quick Paste Batch Box inside Sheet -->
+          <div class="swiss-card alabaster" style="padding:10px 12px;margin-top:2px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="font-size:12px;font-weight:600;color:var(--ink);">快捷批量导入</span>
+              <span style="font-size:10.5px;color:var(--ink3);">每行一条自动解析</span>
+            </div>
+            <div class="code-box" style="background:var(--paper);padding:8px 10px;font-size:10.5px;color:var(--ink3);">
+              socks5://user:pass@1.2.3.4:1080<br>
+              5.6.7.8:8080:user:pass|换IP链接
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top:auto;display:flex;align-items:center;justify-content:space-between;padding-top:4px;">
+          <span style="font-size:11px;color:var(--ink3);">支持节点、模板与 API</span>
+          <span style="font-size:11.5px;color:var(--sky);font-weight:600;">全量测速</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ==================== BOARD 3 BUILDERS ====================
+function renderEditorAccount() {
+  const plats = ['TikTok', 'Amazon', 'Facebook', 'Instagram', 'X', 'Google', 'Shopee', '自定义'];
+  const pillsHTML = plats.map((p, i) =>
+    `<span class="mode-pill ${i === 0 ? 'active' : ''}" style="padding:4.5px 10px;font-size:11.5px;">${p}</span>`
+  ).join('');
+
+  return `
+    ${editorChrome(2, false)}
+    <div style="padding:12px 18px 0;display:flex;flex-direction:column;gap:12px;">
+      <!-- 账号平台 -->
+      <div>
+        <div class="group-header"><span>账号平台</span></div>
+        <div class="swiss-card">
+          <div style="padding:11px 13px;display:flex;flex-wrap:wrap;gap:6px;">
+            ${pillsHTML}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row">
+            <span class="row-label muted">登录网址</span>
+            <span class="row-val mono">tiktok.com/login</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 登录凭据 -->
+      <div>
+        <div class="group-header"><span>登录凭据</span></div>
+        <div class="swiss-card">
+          <div class="inset-row">
+            <span class="row-label muted">登录账号</span>
+            <span class="row-val">us_studio_01@gmail.com</span>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row">
+            <span class="row-label muted">登录密码</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="row-val mono">••••••••••••</span>
+              <span style="color:var(--ink3);display:inline-flex;">${ICONS.eye}</span>
+            </div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row">
+            <span class="row-label muted">2FA 密钥</span>
+            <div style="display:flex;align-items:center;gap:7px;">
+              <span class="row-val mono">JBSW Y3DP EHPK</span>
+              <span class="status-badge emerald mini" style="font-family:var(--mono);">482 910</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cookie 导入 -->
+      <div>
+        <div class="group-header">
+          <span>Cookie 导入</span>
+          <span style="font-size:10.5px;color:var(--ink3);">启动自动注入</span>
+        </div>
+        <div class="swiss-card" style="padding:12px 13px;display:flex;flex-direction:column;gap:9px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div style="display:flex;gap:5px;">
+              <span class="chip-tag" style="background:var(--ink);color:#FFF;border-color:var(--ink);">JSON</span>
+              <span class="chip-tag">Netscape</span>
+              <span class="chip-tag">Name=Value</span>
+            </div>
+            <span style="font-size:10.5px;color:var(--emerald-text);font-weight:600;">已识别 6 条</span>
+          </div>
+          <div class="code-box" style="min-height:112px;">
+            [<br>
+            &nbsp;&nbsp;{"domain":".tiktok.com","name":"sessionid",<br>
+            &nbsp;&nbsp;&nbsp;"value":"a9f2d84c71e0b391...","path":"/"},<br>
+            &nbsp;&nbsp;{"domain":".tiktok.com","name":"ttwid",<br>
+            &nbsp;&nbsp;&nbsp;"value":"1%7C9kLm2Pq8x...","path":"/"}<br>
+            ]
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;padding-top:2px;">
+            <span style="font-size:11px;color:var(--ink3);">自动识别多格式</span>
+            <div style="display:flex;gap:7px;">
+              <span class="btn-secondary" style="padding:5px 10px;font-size:11.5px;">清空</span>
+              <span class="btn-secondary sky" style="padding:5px 11px;font-size:11.5px;">${ICONS.paste}粘贴导入</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderEditorFingerprintTop() {
+  return `
+    ${editorChrome(3, false)}
+    <div style="padding:10px 18px 0;display:flex;flex-direction:column;gap:10px;">
+      <!-- 本地化与网络 -->
+      <div>
+        <div class="group-header"><span>本地化与网络</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <span class="row-label">时区</span>
+            ${miniSeg(['随IP', '自定义'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">语言</span>
+            ${miniSeg(['随IP', '自定义'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">界面语言</span>
+            ${miniSeg(['随IP', '随语言', '自定义'], 1, true)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">地理位置</span>
+            ${miniSeg(['询问', '随IP', '自定义', '禁止'], 1, true)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">WebRTC</span>
+            ${miniSeg(['替换', '仅代理', '禁用', '真实'], 0, true)}
+          </div>
+        </div>
+      </div>
+
+      <!-- 渲染与媒体指纹 -->
+      <div>
+        <div class="group-header"><span>渲染与媒体</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <span class="row-label">Canvas</span>
+            ${miniSeg(['噪点', '真实', '屏蔽'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">WebGL 图像</span>
+            ${miniSeg(['噪点', '真实'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <div>
+              <div class="row-label">WebGL 元数据</div>
+              <div class="row-sub" style="font-family:var(--mono);">ARM · Mali-G715</div>
+            </div>
+            ${miniSeg(['机型GPU', '真实', '关闭'], 0, true)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">WebGPU</span>
+            ${miniSeg(['随WebGL', '真实', '禁用'], 0, true)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">AudioContext</span>
+            ${miniSeg(['噪点', '真实'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">ClientRects</span>
+            ${miniSeg(['噪点', '真实'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">SpeechVoices</span>
+            ${miniSeg(['噪点', '真实'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">媒体设备</span>
+            ${miniSeg(['噪点', '真实'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">字体</span>
+            ${miniSeg(['防指纹', '真实', '自定义'], 0, true)}
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderEditorFingerprintBottom() {
+  return `
+    ${editorChrome(3, false, true)}
+    <div style="padding:10px 18px 0;display:flex;flex-direction:column;gap:11px;">
+      <!-- 硬件与设备身份 -->
+      <div>
+        <div class="group-header">
+          <span>硬件与设备身份</span>
+          <span style="font-size:10.5px;color:var(--ink3);">向下滚动续页</span>
+        </div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <div>
+              <div class="row-label">屏幕分辨率</div>
+              <div class="row-sub" style="font-family:var(--mono);">412×915 · 2.63x</div>
+            </div>
+            ${miniSeg(['随真机', '机型', '自定义'], 1, true)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">硬件并发</span>
+            <div style="display:flex;gap:5px;">
+              <span class="hw-chip">4</span>
+              <span class="hw-chip">6</span>
+              <span class="hw-chip active">8 核</span>
+              <span class="hw-chip">12</span>
+            </div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">设备内存</span>
+            <div style="display:flex;gap:5px;">
+              <span class="hw-chip">4G</span>
+              <span class="hw-chip">6G</span>
+              <span class="hw-chip active">8G</span>
+              <span class="hw-chip">12G</span>
+            </div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <div>
+              <div class="row-label">设备名称</div>
+              <div class="row-sub" style="font-family:var(--mono);">Pixel-8-9A2F</div>
+            </div>
+            ${miniSeg(['自动', '自定义'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <div>
+              <div class="row-label">MAC 地址</div>
+              <div class="row-sub" style="font-family:var(--mono);">A4:83:E7:2B:91:C4</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="color:var(--ink2);display:inline-flex;">${ICONS.sync}</span>
+              ${miniSeg(['自动', '自定义'], 0)}
+            </div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">蓝牙</span>
+            ${miniSeg(['禁用', '真实'], 0)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <div>
+              <div class="row-label">电池状态</div>
+              <div class="row-sub">78% · 充电中</div>
+            </div>
+            ${miniSeg(['模拟', '真实'], 0)}
+          </div>
+        </div>
+      </div>
+
+      <!-- 隐私与高级 -->
+      <div>
+        <div class="group-header"><span>隐私与高级</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <span class="row-label">Do Not Track</span>
+            <div class="ios-switch"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <div>
+              <div class="row-label">端口扫描保护</div>
+              <div class="row-sub" style="font-family:var(--mono);">放行 8080, 9222</div>
+            </div>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">硬件加速</span>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">陀螺仪与加速度</span>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">指纹种子 Seed</span>
+            <div style="display:flex;align-items:center;gap:7px;">
+              <span class="row-val mono">8492017364</span>
+              <span style="color:var(--ink2);display:inline-flex;">${ICONS.sync}</span>
+            </div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <div>
+              <div class="row-label">Client Hints</div>
+              <div class="row-sub">Firefox 原生关</div>
+            </div>
+            <div class="ios-switch"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <span class="row-label">UA 与底层明细</span>
+            <span style="font-size:11.5px;color:var(--ink3);display:inline-flex;align-items:center;gap:2px;">展开${ICONS.chevR}</span>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderEditorPreferences() {
+  return `
+    ${editorChrome(4, false)}
+    <div style="padding:9px 18px 0;display:flex;flex-direction:column;gap:7.5px;">
+      <!-- 窗口与安全拦截 -->
+      <div>
+        <div class="group-header" style="margin-bottom:4px;"><span>窗口与安全拦截</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact" style="min-height:31px;padding:5.5px 13px;">
+            <span class="row-label">地址栏显示窗口名</span>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:31px;padding:5.5px 13px;">
+            <span class="row-label">启动随机指纹</span>
+            <div class="ios-switch"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:31px;padding:5.5px 13px;">
+            <span class="row-label">网络异常停止打开</span>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:31px;padding:5.5px 13px;">
+            <span class="row-label">IP 变化停止打开</span>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:31px;padding:5.5px 13px;">
+            <span class="row-label">地区变化停止打开</span>
+            <div class="ios-switch on"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 媒体与省流 -->
+      <div>
+        <div class="group-header" style="margin-bottom:4px;"><span>媒体与省流</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact" style="min-height:31px;padding:5.5px 13px;">
+            <span class="row-label">禁止播放声音</span>
+            <div class="ios-switch"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:33px;padding:5.5px 13px;">
+            <div>
+              <div class="row-label">禁止加载图片</div>
+              <div class="row-sub" style="font-family:var(--mono);">阈值 > 200 KB</div>
+            </div>
+            ${miniSeg(['关闭', '全禁', '按大小'], 2, true)}
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:31px;padding:5.5px 13px;">
+            <span class="row-label">禁止加载视频</span>
+            <div class="ios-switch"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 启动自动清理 -->
+      <div>
+        <div class="group-header" style="margin-bottom:4px;"><span>启动自动清理</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact" style="min-height:30px;padding:5px 13px;">
+            <span class="row-label">清理缓存</span>
+            <div class="ios-switch"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:30px;padding:5px 13px;">
+            <span class="row-label">清理 Cookie</span>
+            <div class="ios-switch"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:30px;padding:5px 13px;">
+            <span class="row-label">清理 LocalStorage</span>
+            <div class="ios-switch"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 隐私与本地数据 -->
+      <div>
+        <div class="group-header" style="margin-bottom:4px;"><span>隐私与本地数据</span></div>
+        <div class="swiss-card">
+          <div class="inset-row compact" style="min-height:30px;padding:5px 13px;">
+            <span class="row-label">禁止保存密码</span>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:30px;padding:5px 13px;">
+            <span class="row-label">保留标签页</span>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:30px;padding:5px 13px;">
+            <span class="row-label">记录浏览历史</span>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact" style="min-height:30px;padding:5px 13px;">
+            <span class="row-label">加载自定义书签</span>
+            <div class="ios-switch"></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ==================== MOUNT BOARDS ====================
+document.getElementById('b1-row').innerHTML = [
+  phoneShell('1A', '', '底卡激活（默认态）', '底栏方案 A：居中双胶囊', renderHomeScreen(2, 'A', false)),
+  phoneShell('1B', 'accent', '中卡原位展开态', '底栏方案 B：胶囊 + 新建', renderHomeScreen(1, 'B', true)),
+  phoneShell('1C', 'emerald', '顶卡原位展开态', '固定纵序 · 零跳动', renderHomeScreen(0, 'A', true)),
+  phoneShell('1D', '', '监控页（承接自检备份）', '2-Tab 精简导航', renderMonitorScreen()),
+].join('');
+
+document.getElementById('b2-row').innerHTML = [
+  phoneShell('2A', 'emerald', '创建窗口 · 基础', '含展开态实时概要卡', renderEditorBasic(true)),
+  phoneShell('2B', 'accent', '机型选择器弹层', '品牌筛选 + 全绿徽章', renderDevicePickerSheet()),
+  phoneShell('2C', '', '创建窗口 · 代理（自定义）', '快捷解析 + 检查结果', renderEditorProxyCustom()),
+  phoneShell('2D', 'accent', '代理库内聚弹层', '管理/批量导入无缝替代', renderEditorProxyPoolSheet()),
+].join('');
+
+document.getElementById('b3-row').innerHTML = [
+  phoneShell('3A', '', '创建窗口 · 账号', '平台快选 + 2FA + Cookie', renderEditorAccount()),
+  phoneShell('3B', 'emerald', '创建窗口 · 指纹（上）', '本地化网络 + 渲染媒体', renderEditorFingerprintTop()),
+  phoneShell('3C', 'emerald', '创建窗口 · 指纹（下）', '硬件设备 + 隐私高级', renderEditorFingerprintBottom()),
+  phoneShell('3D', '', '创建窗口 · 偏好', '安全/省流/清理/数据', renderEditorPreferences()),
+].join('');
+
+const params = new URLSearchParams(location.search);
+const boardId = params.get('board') || '1';
+document.getElementById('board-' + boardId).classList.add('active');
+</script>
+</body>
+</html>

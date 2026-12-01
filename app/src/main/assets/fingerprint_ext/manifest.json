@@ -1,0 +1,27 @@
+{
+  "manifest_version": 2,
+  "name": "PhoneBrowser Fingerprint Shield",
+  "version": "1.0.0",
+  "description": "Built-in anti-detect fingerprint, Client Hints, port-scan protection, and cookie sync extension for PhoneBrowser.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "fingerprint-shield@phonebrowser.app",
+      "strict_min_version": "100.0"
+    }
+  },
+  "permissions": [
+    "geckoViewAddons",
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "webRequest",
+    "webRequestBlocking",
+    "cookies",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": true
+  }
+}

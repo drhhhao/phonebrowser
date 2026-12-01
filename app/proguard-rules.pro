@@ -1,0 +1,3 @@
+-keep class com.phonebrowser.app.data.model.** { *; }
+-keep class org.mozilla.geckoview.** { *; }
+-keep class org.mozilla.gecko.** { *; }

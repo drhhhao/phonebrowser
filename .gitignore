@@ -1,0 +1,39 @@
+# Gradle & Kotlin build artifacts
+.gradle/
+.kotlin/
+build/
+**/build/
+
+# Local SDK / NDK / environment paths (machine-specific, never commit)
+local.properties
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing keys & secrets (never commit production credentials)
+*.jks
+*.keystore
+keystore.properties
+secrets.properties
+
+# Keep Gradle Wrapper executable JAR tracked
+!gradle/wrapper/gradle-wrapper.jar
+
+# UI proofing Python cache & temporary Chrome profiles
+__pycache__/
+*.py[cod]
+pb-proof-*/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log
+*.tmp
+*.swp
