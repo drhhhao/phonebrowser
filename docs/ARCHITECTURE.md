@@ -76,7 +76,7 @@ flowchart TB
 | **UA / Platform / CPU 核数** | C++ 引擎层（`general.*` / `dom.maxHardwareConcurrency`） | 同步设置 `useragent.override`、`appversion.override`、`platform.override`（Firefox UA 下含 `oscpu.override`），天然覆盖 `window` 与全部 Worker。 |
 | **Canvas / WebGL / Audio / Math** | C++ 原生 FPP 层（`privacy.fingerprintingProtection`） | 使用 Gecko 153 原生 SipHash 随机化与 `fppOverrides`（按 64-bit `seed` 确定性位运算开关 `+CanvasRandomization`、`+WebGLRandomization`、`+JSMathFdlibm` 等），关闭每日重置（`daily_reset.enabled = false`）。 |
 | **系统字体（Fonts）** | C++ 渲染层（`font.system.whitelist`） | 过滤小米 `MiSans`、华为 `HarmonyOS Sans` 等国产 ROM 品牌字体，仅按 `seed` 与语种开放真实 AOSP 字体子集及字号度量。 |
-| **屏幕 DPR / 音频采样率 / 存储配额** | C++ 引擎层 | 按 `seed` 确定性派生主流移动端 DPR（`2.5`~`3.0`）、`44100/48000Hz` 采样率与 `4~12 GiB` 源站存储配额，避免多环境同机雷同。 |
+| **屏幕 DPR / 音频采样率 / 存储配额** | C++ 引擎层 | 基于 `SplitMix64(seed)` 确定性派生移动端整数步进 DPR（`60.0 / apd`）、音频采样率与 `< 10 GiB` 非整数源站存储配额，避免多环境同机雷同。 |
 | **WebGL 渲染器元数据** | C++ 引擎层（`webgl.override-unmasked-*`） | `REAL` 模式下必须显式写入空字符串 `""` 清空历史残留覆盖；Firefox 原生模板默认采用 `REAL` 保持硬件自洽。 |
 | **WebRTC 防泄漏** | C++ ICE 层（`media.peerconnection.*`） | `PROXY_ONLY` 与 `REPLACE` 均强制开启 `ice.proxy_only`、`ice.relay_only`、`ice.no_host`，杜绝枚举出本机局域网或 VPN `198.18.x.x` 虚拟网卡地址。 |
 | **地理位置（Geolocation）** | C++ Network Provider（`geo.provider.network.url`） | 使用 `data:application/json,...` 注入随 IP 抖动后的经纬度；**严禁**开启 `geo.prompt.testing = true`（会导致未授权站点 `Permissions.query` 异常返回 `granted`）。 |

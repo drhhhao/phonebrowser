@@ -9,9 +9,9 @@
 
 ### Added
 - 建立面向多 AI 无缝接手与长期维护的完整工程化规范体系：
-  - 新增根目录 [`AGENTS.md`](AGENTS.md) 与 [`CLAUDE.md`](CLAUDE.md) AI 自动入口契约及 7 条硬性架构红线；
+  - 新增根目录 [`AGENTS.md`](AGENTS.md) 与 [`CLAUDE.md`](CLAUDE.md) AI 自动入口契约，置顶**防幻觉与高频需求校准协议**（先查源码零脑补、《动手前对齐摘要》、分阶段停靠校准、最小改动原则）及 7 条硬性架构红线；
   - 新增 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)（双进程拓扑、`ProxyControlServer` IPC 协议、双层防检测映射、SQLite JSON 演进规则与 ADR 决策记录）；
-  - 新增 [`docs/WORKFLOW_AND_SOP.md`](docs/WORKFLOW_AND_SOP.md)（6 步开发闭环、分支与提交规范、高频场景操作手册与真机 8 项防泄漏验收清单）；
+  - 新增 [`docs/WORKFLOW_AND_SOP.md`](docs/WORKFLOW_AND_SOP.md)（含三道强制人机校准门禁的 6 步开发闭环、分支与提交规范、高频场景操作手册与真机 8 项防泄漏验收清单）；
   - 新增 [`docs/UI_DESIGN_SYSTEM.md`](docs/UI_DESIGN_SYSTEM.md)（`Atelier Vertex` 视觉 Token、三轨字体、弹簧动效、打板前置流程与二级标签字数铁律）；
   - 新增 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) 实战排障指南；
   - 初始化 Git 仓库与 `.gitignore`，校准并升级 [`README.md`](README.md)。
