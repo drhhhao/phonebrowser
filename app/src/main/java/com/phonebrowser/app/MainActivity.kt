@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,8 +36,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.phonebrowser.app.data.model.BrowserProfile
+import com.phonebrowser.app.ui.components.AppUpdateSheet
 import com.phonebrowser.app.ui.components.FloatingGlassNavBar
 import com.phonebrowser.app.ui.components.FloatingNavItem
 import com.phonebrowser.app.ui.screens.MonitorScreen
@@ -42,6 +47,7 @@ import com.phonebrowser.app.ui.screens.ProfileEditorScreen
 import com.phonebrowser.app.ui.screens.ProfilesScreen
 import com.phonebrowser.app.ui.theme.PaperWhite
 import com.phonebrowser.app.ui.theme.PhoneBrowserTheme
+import com.phonebrowser.app.update.InstallLaunchResult
 
 class MainActivity : ComponentActivity() {
 
@@ -83,15 +89,22 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         runCatching { PhoneBrowserApp.instance.prerequisiteMonitor.refreshAsync() }
+        runCatching { PhoneBrowserApp.instance.updateManager.onHostResumed(this) }
     }
 }
 
 @Composable
 private fun PhoneBrowserRootApp(app: PhoneBrowserApp) {
+    val context = LocalContext.current
     var bottomTab by remember { mutableIntStateOf(0) }
     var editingProfile by remember { mutableStateOf<BrowserProfile?>(null) }
     var isEditingMode by remember { mutableStateOf(false) }
     var scrollToPreProxySignal by remember { mutableIntStateOf(0) }
+    val updateState by app.updateManager.state.collectAsState()
+
+    LaunchedEffect(Unit) {
+        app.updateManager.maybeAutoCheckOnLaunch()
+    }
 
     val openPreProxySettings: () -> Unit = {
         isEditingMode = false
@@ -192,6 +205,7 @@ private fun PhoneBrowserRootApp(app: PhoneBrowserApp) {
                             proxyManager = app.proxyManager,
                             slotManager = app.slotManager,
                             prerequisiteMonitor = app.prerequisiteMonitor,
+                            updateManager = app.updateManager,
                             scrollToPreProxySignal = scrollToPreProxySignal
                         )
                     }
@@ -210,5 +224,38 @@ private fun PhoneBrowserRootApp(app: PhoneBrowserApp) {
                 )
             }
         }
+    }
+
+    if (updateState.showSheet && updateState.availableRelease != null && !isEditingMode) {
+        AppUpdateSheet(
+            state = updateState,
+            onStartDownload = { app.updateManager.startDownload() },
+            onCancelDownload = { app.updateManager.cancelDownload() },
+            onInstall = {
+                when (app.updateManager.installDownloadedApk(context)) {
+                    InstallLaunchResult.LAUNCHED -> Unit
+                    InstallLaunchResult.NEEDS_PERMISSION -> {
+                        Toast.makeText(context, "请开启「安装未知应用」权限后返回继续", Toast.LENGTH_LONG).show()
+                    }
+                    InstallLaunchResult.FILE_MISSING -> {
+                        Toast.makeText(context, "安装包已失效，请重新下载", Toast.LENGTH_SHORT).show()
+                    }
+                    InstallLaunchResult.FAILED -> {
+                        Toast.makeText(context, "唤起系统安装器失败，可尝试浏览器下载", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onRemindLater = { app.updateManager.remindLater() },
+            onSkipVersion = {
+                app.updateManager.skipCurrentAvailableVersion()
+                Toast.makeText(context, "已跳过当前版本提醒", Toast.LENGTH_SHORT).show()
+            },
+            onOpenInBrowser = {
+                if (!app.updateManager.openReleaseInBrowser(context)) {
+                    Toast.makeText(context, "未找到可用系统浏览器", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { app.updateManager.remindLater() }
+        )
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -410,6 +411,7 @@ fun VertexBottomSheetContainer(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     headerLeading: (@Composable () -> Unit)? = null,
     headerSubtitle: String? = null,
+    headerTrailing: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.(dismissAnimated: (() -> Unit) -> Unit) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -538,21 +540,27 @@ fun VertexBottomSheetContainer(
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Alabaster)
-                        .border(1.dp, SwissLine, CircleShape)
-                        .springClickable { dismissAnimated(onDismiss) },
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = "关闭",
-                        tint = InkSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    headerTrailing?.invoke(this)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Alabaster)
+                            .border(1.dp, SwissLine, CircleShape)
+                            .springClickable { dismissAnimated(onDismiss) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "关闭",
+                            tint = InkSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 

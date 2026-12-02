@@ -50,6 +50,7 @@ android {
         targetSdk = 35
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
+        buildConfigField("String", "GITHUB_REPO", "\"drhhhao/phonebrowser\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

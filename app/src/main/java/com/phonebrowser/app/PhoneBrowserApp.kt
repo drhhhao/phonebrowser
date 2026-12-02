@@ -8,6 +8,7 @@ import com.phonebrowser.app.browser.GeckoConfigBuilder
 import com.phonebrowser.app.data.storage.ProfileRepository
 import com.phonebrowser.app.proxy.ProxyManager
 import com.phonebrowser.app.proxy.ProxyPrerequisiteMonitor
+import com.phonebrowser.app.update.AppUpdateManager
 import java.util.Locale
 
 class PhoneBrowserApp : Application() {
@@ -19,6 +20,8 @@ class PhoneBrowserApp : Application() {
     lateinit var slotManager: BrowserSlotManager
         private set
     lateinit var prerequisiteMonitor: ProxyPrerequisiteMonitor
+        private set
+    lateinit var updateManager: AppUpdateManager
         private set
 
     override fun onCreate() {
@@ -40,6 +43,7 @@ class PhoneBrowserApp : Application() {
             proxyManager = ProxyManager(repository)
             slotManager = BrowserSlotManager(this, repository, proxyManager)
             prerequisiteMonitor = ProxyPrerequisiteMonitor(this, repository)
+            updateManager = AppUpdateManager(this)
         } else if (processName.contains(":browser") || processName.contains(":tab")) {
             applyActiveProfileLocalesForChildProcess()
         }

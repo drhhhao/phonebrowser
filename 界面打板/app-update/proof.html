@@ -1,0 +1,1796 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PhoneBrowser · Atelier Vertex 应用自动检测更新与更新说明弹窗打板</title>
+<style>
+  @font-face {
+    font-family: 'AtelierSerif';
+    src: local('Noto Serif Bold'), url('file:///C:/Windows/Fonts/NotoSerif-Bold.ttf');
+    font-weight: 700;
+  }
+  @font-face {
+    font-family: 'AtelierSerifSC';
+    src: url('file:///C:/Windows/Fonts/NotoSerifSC-VF.ttf');
+    font-weight: 400 800;
+  }
+  @font-face {
+    font-family: 'AtelierSans';
+    src: url('file:///C:/Windows/Fonts/NotoSansSC-VF.ttf');
+    font-weight: 300 800;
+  }
+  @font-face {
+    font-family: 'AtelierMono';
+    src: url('file:///C:/Windows/Fonts/CascadiaMono.ttf');
+    font-weight: 400 700;
+  }
+
+  :root {
+    --paper: #FFFFFF;
+    --alabaster: #FAFAFA;
+    --warm-sand: #F6F4F0;
+    --warm-mist: #F3F1ED;
+    --board-bg: #F2F2EF;
+
+    --ink: #171717;
+    --ink2: #525252;
+    --ink3: #8C8C8C;
+
+    --line: #E8E8E8;
+    --line-soft: #F1F1F1;
+    --crosshair: #BDBDBD;
+    --hatch: rgba(23, 23, 23, 0.04);
+
+    --sky: #2563EB;
+    --sky-soft: rgba(37, 99, 235, 0.086);
+    --sky-border: rgba(37, 99, 235, 0.24);
+    --sky-track: #E8EDF7;
+
+    --emerald: #10B981;
+    --emerald-soft: rgba(16, 185, 129, 0.094);
+    --emerald-border: rgba(16, 185, 129, 0.28);
+    --emerald-text: #047857;
+
+    --amber: #EA580C;
+    --amber-soft: rgba(234, 88, 12, 0.094);
+    --amber-border: rgba(234, 88, 12, 0.24);
+    --amber-text: #B45309;
+
+    --rose: #E11D48;
+    --rose-soft: #FFF4F5;
+    --rose-border: #FECDD3;
+
+    --cloud: rgba(23, 23, 23, 0.065);
+    --seg-bg: #F3F3F5;
+
+    --serif: 'AtelierSerif', 'AtelierSerifSC', 'Georgia', serif;
+    --sans: 'AtelierSans', 'Segoe UI', sans-serif;
+    --mono: 'AtelierMono', 'Consolas', monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background: var(--board-bg);
+    font-family: var(--sans);
+    color: var(--ink);
+    overflow: hidden;
+  }
+
+  /* ===== EXHIBITION BOARD ===== */
+  .board {
+    width: 1764px;
+    padding: 32px 48px 30px;
+    background: var(--board-bg);
+    display: none;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .board.active { display: flex; }
+
+  .solo-board {
+    padding: 24px 36px 28px;
+    background: var(--board-bg);
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .solo-board.active { display: flex; }
+  .solo-board.single { width: 462px; }
+  .solo-board.dual { width: 880px; }
+
+  .board-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-bottom: 15px;
+    border-bottom: 1px solid #E2E2DE;
+    position: relative;
+  }
+  .board-header::before, .board-header::after {
+    content: '+';
+    position: absolute;
+    bottom: -9px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: #B4B4B0;
+    line-height: 1;
+  }
+  .board-header::before { left: -3px; }
+  .board-header::after { right: -3px; }
+
+  .bh-kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 1.4px;
+    color: var(--ink3);
+    text-transform: uppercase;
+    margin-bottom: 5px;
+  }
+  .bh-title {
+    font-family: var(--serif);
+    font-size: 25px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .bh-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    background: var(--ink);
+    color: #FFF;
+    padding: 3px 8px;
+    border-radius: 6px;
+    letter-spacing: 0.4px;
+  }
+  .bh-meta { display: flex; align-items: center; gap: 8px; }
+  .bh-pill {
+    font-size: 12px;
+    color: var(--ink2);
+    background: #FFFFFF;
+    border: 1px solid #E4E4E0;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+
+  .phones-row {
+    display: flex;
+    gap: 36px;
+    align-items: flex-start;
+  }
+  .phones-row.tight {
+    gap: 28px;
+  }
+
+  .phone-col {
+    width: 390px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .phone-caption {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0 4px;
+  }
+  .pc-main {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .pc-badge {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink2);
+    background: #E6E6E2;
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  .pc-badge.sky {
+    background: var(--sky-soft);
+    color: var(--sky);
+    border: 1px solid var(--sky-border);
+  }
+  .pc-badge.emerald {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+  }
+  .pc-badge.amber {
+    background: var(--amber-soft);
+    color: var(--amber-text);
+  }
+  .pc-badge.rose {
+    background: var(--rose-soft);
+    color: var(--rose);
+    border: 1px solid var(--rose-border);
+  }
+  .pc-sub {
+    font-size: 11.5px;
+    color: var(--ink3);
+    font-weight: 500;
+  }
+
+  .board-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 14px;
+    border-top: 1px solid #E2E2DE;
+    font-size: 12px;
+    color: var(--ink2);
+  }
+  .bf-items {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+  .bf-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .bf-key {
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  /* ===== PHONE SHELL (390 x 868) ===== */
+  .phone {
+    width: 390px;
+    height: 868px;
+    background: var(--paper);
+    border-radius: 36px;
+    border: 3px solid #1E1E20;
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.06),
+      0 22px 46px -18px rgba(0, 0, 0, 0.16),
+      0 4px 12px -4px rgba(0, 0, 0, 0.06);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .status-bar {
+    height: 36px;
+    padding: 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    position: relative;
+    background: var(--paper);
+    z-index: 25;
+  }
+  .sb-time { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .sb-camera {
+    width: 11px; height: 11px; border-radius: 50%; background: #1C1C1E;
+    position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+  }
+  .sb-icons { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+
+  .gesture-bar {
+    position: absolute;
+    bottom: 7px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 108px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(23, 23, 23, 0.20);
+    z-index: 95;
+  }
+
+  .screen-body {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+  }
+
+  /* ===== COMMON ATELIER VERTEX TOKENS & COMPONENTS ===== */
+  .diamond {
+    display: inline-block;
+    width: 5.5px;
+    height: 5.5px;
+    transform: rotate(45deg);
+    flex-shrink: 0;
+  }
+  .diamond.xs { width: 4.5px; height: 4.5px; }
+  .diamond.sm { width: 5px; height: 5px; }
+  .diamond.md { width: 6px; height: 6px; }
+  .diamond.emerald { background: var(--emerald); }
+  .diamond.sky { background: var(--sky); }
+  .diamond.amber { background: var(--amber); }
+  .diamond.rose { background: var(--rose); }
+  .diamond.muted { background: var(--ink3); }
+
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3.5px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+  .status-badge.emerald {
+    background: var(--emerald-soft);
+    border-color: transparent;
+    color: var(--emerald-text);
+  }
+  .status-badge.sky {
+    background: var(--sky-soft);
+    border-color: rgba(37, 99, 235, 0.18);
+    color: var(--sky);
+  }
+  .status-badge.amber {
+    background: var(--amber-soft);
+    border-color: var(--amber-border);
+    color: var(--amber-text);
+  }
+  .status-badge.rose {
+    background: var(--rose-soft);
+    border-color: var(--rose-border);
+    color: var(--rose);
+  }
+  .status-badge.compact {
+    padding: 2.5px 8px;
+    font-size: 10.5px;
+    gap: 4.5px;
+  }
+
+  .group-header {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink3);
+    letter-spacing: 0.2px;
+    padding: 0 2px 0 4px;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .swiss-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.025);
+    overflow: hidden;
+  }
+  .swiss-card.r14 { border-radius: 14px; }
+  .swiss-card.highlight-sky {
+    border-color: rgba(37, 99, 235, 0.28);
+    box-shadow: 0 2px 10px -4px rgba(37, 99, 235, 0.10);
+  }
+
+  .inset-divider {
+    height: 1px;
+    background: var(--line-soft);
+    margin-left: 14px;
+  }
+  .inset-divider.full { margin-left: 0; }
+
+  .inset-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    gap: 10px;
+  }
+  .inset-row.compact {
+    padding: 9.5px 14px;
+  }
+
+  .row-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ink);
+    line-height: 1.25;
+  }
+  .row-sub {
+    font-size: 11.5px;
+    color: var(--ink3);
+    margin-top: 2px;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-sub.emerald { color: var(--emerald-text); font-weight: 500; }
+  .row-sub.sky { color: var(--sky); font-weight: 500; }
+
+  /* Buttons */
+  .btn-primary {
+    background: var(--ink);
+    color: #FFFFFF;
+    font-size: 13.5px;
+    font-weight: 600;
+    border-radius: 11px;
+    padding: 10px 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .btn-primary.full {
+    width: 100%;
+    height: 44px;
+    border-radius: 12px;
+    font-size: 14px;
+  }
+
+  .btn-secondary {
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+    font-weight: 500;
+    border-radius: 10px;
+    padding: 7px 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .btn-secondary.soft {
+    background: var(--alabaster);
+    color: var(--ink2);
+  }
+  .btn-secondary.rose {
+    color: var(--rose);
+    border-color: var(--rose-border);
+    background: var(--rose-soft);
+  }
+  .btn-secondary.tall {
+    height: 42px;
+    border-radius: 11px;
+    font-size: 13px;
+  }
+
+  .btn-soft-sky {
+    background: var(--sky-soft);
+    border: 1px solid var(--sky-border);
+    color: var(--sky);
+    font-size: 12.5px;
+    font-weight: 600;
+    border-radius: 10px;
+    padding: 6.5px 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  /* iOS Toggle Switch (matches CommonComponents.kt IosToggleSwitch 46x27 scaled subtly) */
+  .ios-switch {
+    width: 44px;
+    height: 26px;
+    border-radius: 999px;
+    background: #E2E2E6;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .ios-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.16);
+  }
+  .ios-switch.on {
+    background: var(--sky);
+  }
+  .ios-switch.on::after {
+    left: 20px;
+  }
+
+  /* Address input box in MonitorScreen Pre-Proxy card */
+  .mono-input-box {
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8.5px 11px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Sticky scrolled top header for MonitorScreen */
+  .monitor-sticky-head {
+    padding: 8px 18px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(255, 255, 255, 0.94);
+    border-bottom: 1px solid var(--line-soft);
+    box-shadow: 0 4px 12px -8px rgba(0, 0, 0, 0.08);
+    flex-shrink: 0;
+    z-index: 20;
+  }
+
+  /* Bottom scroll fade & Floating Liquid Milky Glass 2-Tab Dock */
+  .dock-fade {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 92px;
+    background: linear-gradient(to top, rgba(255,255,255,0.96) 28%, rgba(255,255,255,0));
+    z-index: 30;
+    pointer-events: none;
+  }
+  .dock-wrap {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    z-index: 35;
+  }
+  .dock-pill {
+    height: 56px;
+    width: 196px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(23, 23, 23, 0.09);
+    box-shadow:
+      0 14px 30px -10px rgba(23, 23, 23, 0.16),
+      0 2px 6px rgba(23, 23, 23, 0.05),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    padding: 5px;
+    display: flex;
+    align-items: stretch;
+  }
+  .dock-item {
+    flex: 1;
+    border-radius: 999px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5px;
+    color: var(--ink3);
+  }
+  .dock-item.active {
+    background: var(--cloud);
+    color: var(--ink);
+  }
+  .dock-label {
+    font-size: 10.5px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .dock-item.active .dock-label { font-weight: 600; }
+  .dock-dot {
+    width: 3.5px;
+    height: 3.5px;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+  .dock-fab {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow:
+      0 14px 26px -8px rgba(23, 23, 23, 0.34),
+      0 2px 6px rgba(23, 23, 23, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ===== BACKGROUND HOME SCREEN BEHIND GLOBAL UPDATE SHEET ===== */
+  .bg-page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .bg-page.receded {
+    transform: scale(0.978) translateY(3px);
+    transform-origin: top center;
+  }
+  .circle-icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink2);
+    flex-shrink: 0;
+  }
+  .circle-icon-btn.dark {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+  }
+
+  /* ===== GLOBAL UPDATE BOTTOM SHEET (AppUpdateSheet) ===== */
+  .sheet-scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(23, 23, 23, 0.38);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .vertex-sheet {
+    height: 628px; /* Locked invariant height across States A / B / C — zero jitter */
+    background: var(--paper);
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
+    box-shadow:
+      0 -14px 42px -8px rgba(0, 0, 0, 0.18),
+      0 -1px 0 rgba(23, 23, 23, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .sheet-handle-wrap {
+    padding: 11px 0 6px;
+    display: flex;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .sheet-handle {
+    width: 38px;
+    height: 4px;
+    border-radius: 99px;
+    background: #DCDCD8;
+  }
+
+  .sheet-header {
+    padding: 2px 18px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .sheet-title {
+    font-family: var(--serif);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.35px;
+    color: var(--ink);
+    line-height: 1.2;
+  }
+  .sheet-header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .browser-pill-btn {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    color: var(--ink2);
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 4.5px;
+    white-space: nowrap;
+  }
+
+  /* Version Upgrade Summary Card (Alabaster Hairline Box) */
+  .version-summary-card {
+    margin: 0 18px 13px;
+    padding: 11px 13px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .vs-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .vs-span {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-family: var(--mono);
+    min-width: 0;
+  }
+  .vs-old {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink3);
+  }
+  .vs-arrow {
+    display: inline-flex;
+    align-items: center;
+    color: var(--ink3);
+    transform: translateY(0.5px);
+  }
+  .vs-new {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.2px;
+  }
+  .vs-meta {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink3);
+    letter-spacing: 0.1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Architectural Crosshair Divider */
+  .sheet-arch-line {
+    height: 1px;
+    background: var(--line);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .sheet-arch-line::before, .sheet-arch-line::after {
+    content: '+';
+    position: absolute;
+    top: -8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--crosshair);
+    line-height: 1;
+  }
+  .sheet-arch-line::before { left: 15px; }
+  .sheet-arch-line::after { right: 15px; }
+
+  /* Scrollable Release Notes Section */
+  .notes-wrap {
+    flex: 1;
+    min-height: 0;
+    padding: 11px 18px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    overflow: hidden;
+  }
+  .notes-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+    flex-shrink: 0;
+  }
+  .notes-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink3);
+    letter-spacing: 0.2px;
+  }
+  .notes-count {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink3);
+  }
+
+  .notes-scroll-card {
+    flex: 1;
+    min-height: 0;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .notes-inner {
+    padding: 12px 18px 22px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .notes-scrollbar {
+    position: absolute;
+    top: 10px;
+    right: 5px;
+    width: 3px;
+    height: 82px;
+    border-radius: 99px;
+    background: #DCDCD8;
+    z-index: 5;
+  }
+  .notes-fade-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 30px;
+    background: linear-gradient(to top, rgba(255,255,255,0.98) 18%, rgba(255,255,255,0));
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  .notes-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6.5px;
+  }
+  .notes-group-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .notes-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 6px;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+  .notes-tag.add {
+    background: var(--sky-soft);
+    color: var(--sky);
+  }
+  .notes-tag.opt {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+  }
+  .notes-tag.fix {
+    background: var(--amber-soft);
+    color: var(--amber-text);
+  }
+  .notes-group-rule {
+    flex: 1;
+    height: 1px;
+    background: var(--line-soft);
+  }
+
+  .notes-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5.5px;
+    padding-left: 2px;
+  }
+  .notes-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12.5px;
+    line-height: 1.46;
+    color: var(--ink);
+  }
+  .notes-bullet {
+    margin-top: 6.5px;
+  }
+
+  /* Sticky Bottom Dock inside AppUpdateSheet */
+  .sheet-bottom-dock {
+    flex-shrink: 0;
+    padding: 12px 18px 26px;
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .quiet-link-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+  }
+  .quiet-link {
+    flex: 1;
+    text-align: center;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ink2);
+  }
+  .quiet-link.muted {
+    color: var(--ink3);
+  }
+  .quiet-sep {
+    width: 1px;
+    height: 12px;
+    background: #E2E2DE;
+  }
+
+  /* State B Progress Card */
+  .progress-card {
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 7.5px;
+  }
+  .progress-card.verifying {
+    border-color: rgba(37, 99, 235, 0.24);
+    background: linear-gradient(180deg, #F8FAFF 0%, #FAFAFA 100%);
+  }
+  .prog-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .prog-stage {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .prog-pct {
+    font-family: var(--mono);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--sky);
+  }
+  .prog-track {
+    height: 4.5px;
+    border-radius: 99px;
+    background: var(--sky-track);
+    overflow: hidden;
+    position: relative;
+  }
+  .prog-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: var(--sky);
+  }
+  .prog-fill.indeterminate {
+    position: absolute;
+    left: 22%;
+    width: 48%;
+    background: linear-gradient(90deg, rgba(37,99,235,0.35), var(--sky), rgba(37,99,235,0.35));
+  }
+  .prog-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink3);
+  }
+  .prog-bytes {
+    color: var(--ink2);
+    font-weight: 500;
+  }
+
+  /* State C1 Verified Ready Strip */
+  .verified-card {
+    background: var(--emerald-soft);
+    border: 1px solid var(--emerald-border);
+    border-radius: 13px;
+    padding: 10px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ver-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ver-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--emerald-text);
+  }
+  .ver-size {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--emerald-text);
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid var(--emerald-border);
+    padding: 1.5px 7.5px;
+    border-radius: 999px;
+  }
+  .ver-hash {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 13px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink2);
+  }
+
+  /* State C2 Error Fallback Strip */
+  .error-card {
+    background: var(--rose-soft);
+    border: 1px solid var(--rose-border);
+    border-radius: 13px;
+    padding: 10px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 3.5px;
+  }
+  .err-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .err-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--rose);
+  }
+  .err-code {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--rose);
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid var(--rose-border);
+    padding: 1.5px 6.5px;
+    border-radius: 999px;
+  }
+  .err-sub {
+    padding-left: 13px;
+    font-size: 11.5px;
+    color: #9F1239;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .btn-row-2 {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+  }
+
+  /* SVG icons */
+  svg.ico {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  svg.ico.s12 { width: 12px; height: 12px; }
+  svg.ico.s13 { width: 13px; height: 13px; }
+  svg.ico.s14 { width: 14px; height: 14px; }
+  svg.ico.s16 { width: 16px; height: 16px; }
+  svg.ico.s18 { width: 18px; height: 18px; }
+  svg.ico.s19 { width: 19px; height: 19px; }
+
+  .flag-svg {
+    display: block;
+    border-radius: 3px;
+    overflow: hidden;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== BOARD 1: 四态全景总览 ==================== -->
+<section class="board" id="board-1">
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · PHONEBROWSER APP UPDATE PROOF</div>
+      <div class="bh-title">
+        <span class="bh-num">01</span>
+        应用自动检测更新与更新说明弹窗 · 核心流程全景
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">390×868 · 日光瑞士网格</span>
+      <span class="bh-pill">三轨字体严格分工</span>
+      <span class="bh-pill">抽屉同高零跳动</span>
+    </div>
+  </div>
+  <div class="phones-row" id="b1-row"></div>
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond sky"></span><span class="bf-key">监控页入口</span><span>复用 SwissGroupHeader + SwissCard + InsetSwitchRow，右上状态徽章对齐「前置中转」</span></div>
+      <div class="bf-item"><span class="diamond emerald"></span><span class="bf-key">零跳动抽屉</span><span>态 A → 态 B → 态 C 锁定抽屉顶高与头部概览，仅底部操作区平滑切换</span></div>
+    </div>
+    <span style="font-family:var(--mono);font-size:11px;color:var(--ink3)">BOARD 1 / 2</span>
+  </div>
+</section>
+
+<!-- ==================== BOARD 2: 双态细览与异常兜底 ==================== -->
+<section class="board" id="board-2">
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · DUAL STATES & FALLBACK PROOF</div>
+      <div class="bh-title">
+        <span class="bh-num">02</span>
+        监控页最新版 / 有新版对照 · 测试版校验态 · 失败兜底态
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">二级说明 ≤ 12 字</span>
+      <span class="bh-pill">状态徽章 2～4 字</span>
+      <span class="bh-pill">浏览器兜底零死路</span>
+    </div>
+  </div>
+  <div class="phones-row" id="b2-row"></div>
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond amber"></span><span class="bf-key">测试版标识</span><span>开启「接收测试版」命中预发布时，版本概览条亮起克制琥珀菱形「测试版」徽章</span></div>
+      <div class="bf-item"><span class="diamond rose"></span><span class="bf-key">失败兜底</span><span>网络中断弹出玫瑰红轻量提示条，并排提供「重试下载」主按钮与「浏览器打开」逃生口</span></div>
+    </div>
+    <span style="font-family:var(--mono);font-size:11px;color:var(--ink3)">BOARD 2 / 2</span>
+  </div>
+</section>
+
+<!-- ==================== STANDALONE HIGH-RES FRAMES ==================== -->
+<section class="solo-board dual" id="board-frame-monitor"></section>
+<section class="solo-board single" id="board-frame-a"></section>
+<section class="solo-board single" id="board-frame-b"></section>
+<section class="solo-board dual" id="board-frame-c"></section>
+
+<script>
+const ICONS = {
+  layers: `<svg class="ico s19" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>`,
+  monitor: `<svg class="ico s19" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>`,
+  plus: `<svg class="ico s19" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  batch: `<svg class="ico s16" viewBox="0 0 24 24"><rect x="8" y="2" width="13" height="13" rx="2.5"/><path d="M5 6H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/><line x1="14.5" y1="5.5" x2="14.5" y2="11.5"/><line x1="11.5" y1="8.5" x2="17.5" y2="8.5"/></svg>`,
+  refresh: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
+  arrowUpCircle: `<svg class="ico s14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="16 12 12 8 8 12"/><line x1="12" y1="16" x2="12" y2="8"/></svg>`,
+  external: `<svg class="ico s12" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
+  external14: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
+  download: `<svg class="ico s15" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  downloadSm: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  uploadSm: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+  cleanSm: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 17l3-9h8l3 9"/><path d="M10 8V3h4v5"/></svg>`,
+  stopSm: `<svg class="ico s14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>`,
+  netCheck: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>`,
+  close: `<svg class="ico s14" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  arrowRight: `<svg class="ico s13" viewBox="0 0 24 24"><line x1="4" y1="12" x2="20" y2="12"/><polyline points="14 6 20 12 14 18"/></svg>`,
+  installPkg: `<svg class="ico s15" viewBox="0 0 24 24"><path d="M16.5 9.4 7.55 4.24"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" y1="22" x2="12" y2="12"/><polyline points="16 19 18 21 22 17"/></svg>`,
+  shieldCheck: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>`,
+  sync: `<svg class="ico s14" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
+  more: `<svg class="ico s16" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18" cy="12" r="1.2" fill="currentColor"/></svg>`,
+};
+
+function flagUS() {
+  return `<svg class="flag-svg" width="22" height="16" viewBox="0 0 24 17">
+    <rect width="24" height="17" fill="#FFFFFF"/>
+    <rect y="0" width="24" height="1.35" fill="#B22234"/>
+    <rect y="2.65" width="24" height="1.35" fill="#B22234"/>
+    <rect y="5.3" width="24" height="1.35" fill="#B22234"/>
+    <rect y="7.95" width="24" height="1.35" fill="#B22234"/>
+    <rect y="10.6" width="24" height="1.35" fill="#B22234"/>
+    <rect y="13.25" width="24" height="1.35" fill="#B22234"/>
+    <rect y="15.65" width="24" height="1.35" fill="#B22234"/>
+    <rect width="10.5" height="9.2" fill="#3C3B6E"/>
+    <g fill="#FFF">
+      <circle cx="2.2" cy="2.2" r="0.6"/><circle cx="4.8" cy="2.2" r="0.6"/><circle cx="7.4" cy="2.2" r="0.6"/>
+      <circle cx="3.5" cy="4.4" r="0.6"/><circle cx="6.1" cy="4.4" r="0.6"/><circle cx="8.7" cy="4.4" r="0.6"/>
+      <circle cx="2.2" cy="6.6" r="0.6"/><circle cx="4.8" cy="6.6" r="0.6"/><circle cx="7.4" cy="6.6" r="0.6"/>
+    </g>
+  </svg>`;
+}
+
+function statusBarHTML() {
+  return `
+    <div class="status-bar">
+      <span class="sb-time">9:41</span>
+      <span class="sb-camera"></span>
+      <div class="sb-icons">
+        <svg width="15" height="11" viewBox="0 0 15 11" fill="currentColor">
+          <rect x="0" y="7" width="2.4" height="4" rx="0.7"/>
+          <rect x="4" y="4.8" width="2.4" height="6.2" rx="0.7"/>
+          <rect x="8" y="2.5" width="2.4" height="8.5" rx="0.7"/>
+          <rect x="12" y="0" width="2.4" height="11" rx="0.7"/>
+        </svg>
+        <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M1.5 4.2a9.8 9.8 0 0 1 13 0"/><path d="M4.2 7a6 6 0 0 1 7.6 0"/>
+          <circle cx="8" cy="10" r="1.1" fill="currentColor" stroke="none"/>
+        </svg>
+        <svg width="22" height="11" viewBox="0 0 24 12" fill="none">
+          <rect x="0.8" y="1" width="19.4" height="10" rx="2.6" stroke="currentColor" stroke-width="1.4"/>
+          <rect x="2.8" y="3" width="14.2" height="6" rx="1.2" fill="currentColor"/>
+          <rect x="21.4" y="4" width="1.8" height="4" rx="0.8" fill="currentColor"/>
+        </svg>
+      </div>
+    </div>`;
+}
+
+function floatingDockHTML(activeTab = 1) {
+  return `
+    <div class="dock-fade"></div>
+    <div class="dock-wrap">
+      <div class="dock-pill">
+        <div class="dock-item ${activeTab === 0 ? 'active' : ''}">
+          ${ICONS.layers}
+          <span class="dock-label">环境${activeTab === 0 ? '<span class="dock-dot"></span>' : ''}</span>
+        </div>
+        <div class="dock-item ${activeTab === 1 ? 'active' : ''}">
+          ${ICONS.monitor}
+          <span class="dock-label">监控${activeTab === 1 ? '<span class="dock-dot"></span>' : ''}</span>
+        </div>
+      </div>
+      <div class="dock-fab">${ICONS.plus}</div>
+    </div>`;
+}
+
+function phoneShell(badge, badgeCls, title, sub, bodyHTML) {
+  return `
+    <div class="phone-col">
+      <div class="phone-caption">
+        <div class="pc-main">
+          <span class="pc-badge ${badgeCls}">${badge}</span>
+          <span>${title}</span>
+        </div>
+        <span class="pc-sub">${sub}</span>
+      </div>
+      <div class="phone">
+        ${statusBarHTML()}
+        <div class="screen-body">${bodyHTML}</div>
+        <div class="gesture-bar"></div>
+      </div>
+    </div>`;
+}
+
+/* ==================== 1. MONITOR SCREEN WITH 「版本与更新」 CARD ==================== */
+function renderMonitorWithUpdate(hasUpdate) {
+  const headerBadge = hasUpdate
+    ? `<span class="status-badge sky compact"><span class="diamond sky xs"></span>有新版</span>`
+    : `<span class="status-badge emerald compact"><span class="diamond emerald xs"></span>最新版</span>`;
+
+  const row1Sub = hasUpdate
+    ? `<div class="row-sub sky">可升级至 <span style="font-family:var(--mono);font-weight:600;">v1.1.0</span></div>`
+    : `<div class="row-sub">已是最新版本</div>`;
+
+  const row1Btn = hasUpdate
+    ? `<span class="btn-soft-sky">${ICONS.arrowUpCircle}查看更新</span>`
+    : `<span class="btn-secondary">${ICONS.refresh}检查更新</span>`;
+
+  const logRow1 = hasUpdate
+    ? `<span style="color:var(--ink);">系统更新 · 已检测到新版 v1.1.0</span><span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">09:41</span>`
+    : `<span style="color:var(--ink);">美区-TikTok-01 · 隧道已就绪</span><span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">09:38</span>`;
+
+  return `
+    <!-- Sticky Scrolled Monitor Header -->
+    <div class="monitor-sticky-head">
+      <span style="font-family:var(--serif);font-size:25px;font-weight:700;letter-spacing:-0.5px;">监控</span>
+      <span class="status-badge emerald"><span class="diamond emerald sm"></span>引擎就绪</span>
+    </div>
+
+    <!-- Scrolled Lower Half of MonitorScreen -->
+    <div style="padding:11px 18px 0;display:flex;flex-direction:column;gap:14px;">
+
+      <!-- Context Above: 前置中转 (matches MonitorScreen.kt lines 466-694) -->
+      <div>
+        <div class="group-header">
+          <span>前置中转</span>
+          <span class="status-badge emerald compact"><span class="diamond emerald xs"></span>已就绪</span>
+        </div>
+        <div class="swiss-card">
+          <div class="inset-row compact">
+            <div style="min-width:0;flex:1;">
+              <div class="row-title">代理前置条件</div>
+              <div class="row-sub emerald">系统 VPN 已生效</div>
+            </div>
+            <span class="btn-soft-sky" style="padding:5.5px 10px;font-size:12px;">${ICONS.netCheck}检测</span>
+          </div>
+          <div class="inset-divider"></div>
+          <div class="inset-row compact">
+            <div style="min-width:0;flex:1;">
+              <div class="row-title">链式代理</div>
+              <div class="row-sub">无需全局 VPN</div>
+            </div>
+            <div class="ios-switch"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Context Above: 备份与维护 2x2 Grid (matches MonitorScreen.kt lines 699-763) -->
+      <div>
+        <div class="group-header"><span>备份与维护</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <span class="btn-secondary" style="padding:9px 10px;">${ICONS.uploadSm}导出备份</span>
+          <span class="btn-secondary" style="padding:9px 10px;">${ICONS.downloadSm}恢复备份</span>
+          <span class="btn-secondary" style="padding:9px 10px;">${ICONS.cleanSm}清空缓存</span>
+          <span class="btn-secondary rose" style="padding:9px 10px;">${ICONS.stopSm}停止隧道</span>
+        </div>
+      </div>
+
+      <!-- NEW FEATURE CARD: 版本与更新 -->
+      <div>
+        <div class="group-header">
+          <span>版本与更新</span>
+          ${headerBadge}
+        </div>
+        <div class="swiss-card ${hasUpdate ? 'highlight-sky' : ''}">
+          <!-- Row 1: Current Version + Action -->
+          <div class="inset-row">
+            <div style="min-width:0;flex:1;">
+              <div style="display:flex;align-items:baseline;gap:6px;">
+                <span class="row-title" style="font-weight:600;">PhoneBrowser</span>
+                <span style="font-family:var(--mono);font-size:12px;font-weight:500;color:var(--ink2);">v1.0.0</span>
+              </div>
+              ${row1Sub}
+            </div>
+            ${row1Btn}
+          </div>
+          <div class="inset-divider"></div>
+          <!-- Row 2: Auto Check Switch -->
+          <div class="inset-row">
+            <div style="min-width:0;flex:1;">
+              <div class="row-title">自动检测更新</div>
+              <div class="row-sub">启动静默检查更新</div>
+            </div>
+            <div class="ios-switch on"></div>
+          </div>
+          <div class="inset-divider"></div>
+          <!-- Row 3: Beta Channel Switch -->
+          <div class="inset-row">
+            <div style="min-width:0;flex:1;">
+              <div class="row-title">接收测试版</div>
+              <div class="row-sub">包含预发布版本</div>
+            </div>
+            <div class="ios-switch"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Context Below: 运行日志 (matches MonitorScreen.kt lines 766-800) -->
+      <div>
+        <div class="group-header"><span>运行日志</span></div>
+        <div class="swiss-card">
+          <div style="padding:9.5px 14px;display:flex;align-items:center;justify-content:space-between;font-size:12px;">
+            ${logRow1}
+          </div>
+          <div class="inset-divider"></div>
+          <div style="padding:9.5px 14px;display:flex;align-items:center;justify-content:space-between;font-size:12px;">
+            <span style="color:var(--ink);">英区-Amazon-04 · 已换出口 IP</span>
+            <span style="font-family:var(--mono);font-size:11px;color:var(--ink3);">09:24</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    ${floatingDockHTML(1)}
+  `;
+}
+
+/* ==================== 2. BACKGROUND HOME SCREEN FOR GLOBAL SHEET ==================== */
+function renderRecededHomeBg() {
+  return `
+    <div class="bg-page receded" style="padding:6px 18px 0;gap:11px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span class="status-badge"><span class="diamond emerald sm"></span>1 运行中 · US 118ms</span>
+        <div style="display:flex;gap:7px;">
+          <span class="circle-icon-btn">${ICONS.batch}</span>
+          <span class="circle-icon-btn dark">${ICONS.plus}</span>
+        </div>
+      </div>
+      <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:2px;">
+        <span style="font-family:var(--serif);font-size:29px;font-weight:700;letter-spacing:-0.6px;color:var(--ink);">PhoneBrowser</span>
+        <span class="status-badge" style="font-family:var(--mono);font-weight:500;">5 环境</span>
+      </div>
+      <!-- Peek of top profile deck card -->
+      <div class="swiss-card" style="padding:12px 13px;display:flex;align-items:center;justify-content:space-between;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div style="width:38px;height:38px;border-radius:11px;background:var(--alabaster);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;">
+            ${flagUS()}
+          </div>
+          <div>
+            <div style="font-size:13.5px;font-weight:600;color:var(--ink);">美区-TikTok-01</div>
+            <div style="font-size:11.5px;color:var(--ink3);">Google Pixel 8</div>
+          </div>
+        </div>
+        <span class="status-badge emerald compact"><span class="diamond emerald xs"></span>运行中</span>
+      </div>
+    </div>`;
+}
+
+/* ==================== 3. GLOBAL APP UPDATE SHEET (STATES A / B1 / B2 / C1 / C2) ==================== */
+function renderAppUpdateSheet(mode) {
+  const isBeta = mode === 'B2';
+  const targetVer = isBeta ? 'v1.1.0-beta.2' : 'v1.1.0';
+  const metaLine = isBeta
+    ? '2026-12-03 · 197.2 MB · arm64-v8a'
+    : '2026-12-03 · 196.6 MB · arm64-v8a';
+
+  const channelPill = isBeta
+    ? `<span class="status-badge amber compact"><span class="diamond amber xs"></span>测试版</span>`
+    : `<span class="status-badge compact" style="background:var(--paper);color:var(--ink2);font-weight:500;">正式版</span>`;
+
+  let sheetTitle = '发现新版本';
+  let showHeaderBrowserBtn = true;
+  if (mode === 'B1' || mode === 'B2') {
+    sheetTitle = '正在更新';
+    showHeaderBrowserBtn = false;
+  } else if (mode === 'C1') {
+    sheetTitle = '更新已就绪';
+    showHeaderBrowserBtn = false;
+  } else if (mode === 'C2') {
+    sheetTitle = '下载未完成';
+    showHeaderBrowserBtn = false;
+  }
+
+  const headerRight = `
+    <div class="sheet-header-right">
+      ${showHeaderBrowserBtn ? `<span class="browser-pill-btn">${ICONS.external}浏览器打开</span>` : ''}
+      <span class="circle-icon-btn" style="width:30px;height:30px;">${ICONS.close}</span>
+    </div>`;
+
+  // Bottom dock content per state
+  let bottomDockHTML = '';
+
+  if (mode === 'A') {
+    bottomDockHTML = `
+      <span class="btn-primary full">${ICONS.download}立即更新</span>
+      <div class="quiet-link-row">
+        <span class="quiet-link">稍后提醒</span>
+        <span class="quiet-sep"></span>
+        <span class="quiet-link muted">跳过此版本</span>
+      </div>`;
+  } else if (mode === 'B1') {
+    bottomDockHTML = `
+      <div class="progress-card">
+        <div class="prog-top">
+          <span class="prog-stage"><span class="diamond sky sm"></span>正在下载安装包</span>
+          <span class="prog-pct">64%</span>
+        </div>
+        <div class="prog-track">
+          <div class="prog-fill" style="width:64%;"></div>
+        </div>
+        <div class="prog-bottom">
+          <span class="prog-bytes">125.8 / 196.6 MB</span>
+          <span>8.4 MB/s · 约 9s</span>
+        </div>
+      </div>
+      <div class="btn-row-2">
+        <span class="btn-secondary tall" style="flex:1;">取消下载</span>
+        <span class="btn-secondary soft tall" style="flex:1;">${ICONS.external14}浏览器打开</span>
+      </div>`;
+  } else if (mode === 'B2') {
+    bottomDockHTML = `
+      <div class="progress-card verifying">
+        <div class="prog-top">
+          <span class="prog-stage"><span class="diamond sky sm"></span>校验文件完整性</span>
+          <span class="prog-pct" style="font-size:12px;">SHA-256</span>
+        </div>
+        <div class="prog-track">
+          <div class="prog-fill indeterminate"></div>
+        </div>
+        <div class="prog-bottom">
+          <span class="prog-bytes">197.2 / 197.2 MB</span>
+          <span>比对摘要中</span>
+        </div>
+      </div>
+      <div class="btn-row-2">
+        <span class="btn-secondary tall" style="flex:1;">取消下载</span>
+        <span class="btn-secondary soft tall" style="flex:1;">${ICONS.external14}浏览器打开</span>
+      </div>`;
+  } else if (mode === 'C1') {
+    bottomDockHTML = `
+      <div class="verified-card">
+        <div class="ver-top">
+          <span class="ver-title"><span class="diamond emerald md"></span>SHA-256 已校验</span>
+          <span class="ver-size">196.6 MB</span>
+        </div>
+        <div class="ver-hash">
+          <span>8f3a9d1c…e47b91c4</span>
+          <span style="font-family:var(--sans);color:var(--emerald-text);font-weight:500;">安装包完整</span>
+        </div>
+      </div>
+      <span class="btn-primary full">${ICONS.installPkg}立即安装</span>
+      <div class="quiet-link-row">
+        <span class="quiet-link">稍后安装</span>
+        <span class="quiet-sep"></span>
+        <span class="quiet-link muted">浏览器打开</span>
+      </div>`;
+  } else if (mode === 'C2') {
+    bottomDockHTML = `
+      <div class="error-card">
+        <div class="err-top">
+          <span class="err-title"><span class="diamond rose md"></span>下载中断，网络超时</span>
+          <span class="err-code">HTTP 504</span>
+        </div>
+        <div class="err-sub">可重试下载或改用浏览器</div>
+      </div>
+      <div class="btn-row-2">
+        <span class="btn-primary" style="flex:1.15;height:43px;border-radius:11px;">${ICONS.refresh}重试下载</span>
+        <span class="btn-secondary tall" style="flex:1;height:43px;">${ICONS.external14}浏览器打开</span>
+      </div>
+      <div class="quiet-link-row">
+        <span class="quiet-link muted">稍后提醒</span>
+      </div>`;
+  }
+
+  const notesHTML = isBeta ? `
+              <div class="notes-group">
+                <div class="notes-group-head">
+                  <span class="notes-tag add">新增</span>
+                  <div class="notes-group-rule"></div>
+                </div>
+                <div class="notes-list">
+                  <div class="notes-item">
+                    <span class="diamond sky xs notes-bullet"></span>
+                    <span>测试版通道支持自动拉取预发布构建并校验摘要</span>
+                  </div>
+                  <div class="notes-item">
+                    <span class="diamond sky xs notes-bullet"></span>
+                    <span>更新抽屉支持跳过当前预发布版本，仅提醒正式版</span>
+                  </div>
+                  <div class="notes-item">
+                    <span class="diamond sky xs notes-bullet"></span>
+                    <span>监控页「版本与更新」新增独立测试版开关</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="notes-group">
+                <div class="notes-group-head">
+                  <span class="notes-tag opt">优化</span>
+                  <div class="notes-group-rule"></div>
+                </div>
+                <div class="notes-list">
+                  <div class="notes-item">
+                    <span class="diamond emerald xs notes-bullet"></span>
+                    <span>下载前自动校验磁盘可用空间，避免写入中断</span>
+                  </div>
+                  <div class="notes-item">
+                    <span class="diamond emerald xs notes-bullet"></span>
+                    <span>缩短弱网环境下动态 IP 提取超时与重试间隔</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="notes-group">
+                <div class="notes-group-head">
+                  <span class="notes-tag fix">修复</span>
+                  <div class="notes-group-rule"></div>
+                </div>
+                <div class="notes-list">
+                  <div class="notes-item">
+                    <span class="diamond amber xs notes-bullet"></span>
+                    <span>修复切换环境槽位时偶发残留旧代理端口问题</span>
+                  </div>
+                  <div class="notes-item">
+                    <span class="diamond amber xs notes-bullet"></span>
+                    <span>修复部分机型状态栏图标在浅色背景对比度异常</span>
+                  </div>
+                  <div class="notes-item">
+                    <span class="diamond amber xs notes-bullet"></span>
+                    <span>修复代理配置导出 JSON 时空注释字段转义异常</span>
+                  </div>
+                </div>
+              </div>` : `
+              <div class="notes-group">
+                <div class="notes-group-head">
+                  <span class="notes-tag add">新增</span>
+                  <div class="notes-group-rule"></div>
+                </div>
+                <div class="notes-list">
+                  <div class="notes-item">
+                    <span class="diamond sky xs notes-bullet"></span>
+                    <span>启动静默检测新版本，支持应用内阅读更新说明</span>
+                  </div>
+                  <div class="notes-item">
+                    <span class="diamond sky xs notes-bullet"></span>
+                    <span>安装包下载与 SHA-256 完整性校验，校验通过即安装</span>
+                  </div>
+                  <div class="notes-item">
+                    <span class="diamond sky xs notes-bullet"></span>
+                    <span>监控页新增版本更新卡片与测试版通道开关</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="notes-group">
+                <div class="notes-group-head">
+                  <span class="notes-tag opt">优化</span>
+                  <div class="notes-group-rule"></div>
+                </div>
+                <div class="notes-list">
+                  <div class="notes-item">
+                    <span class="diamond emerald xs notes-bullet"></span>
+                    <span>代理前置检测支持一键回切系统 VPN 通道</span>
+                  </div>
+                  <div class="notes-item">
+                    <span class="diamond emerald xs notes-bullet"></span>
+                    <span>缩短弱网环境下动态 IP 提取超时与重试间隔</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="notes-group">
+                <div class="notes-group-head">
+                  <span class="notes-tag fix">修复</span>
+                  <div class="notes-group-rule"></div>
+                </div>
+                <div class="notes-list">
+                  <div class="notes-item">
+                    <span class="diamond amber xs notes-bullet"></span>
+                    <span>修复热切换环境槽位时偶发残留旧代理端口问题</span>
+                  </div>
+                  <div class="notes-item">
+                    <span class="diamond amber xs notes-bullet"></span>
+                    <span>修复部分机型状态栏图标在浅色背景对比度异常</span>
+                  </div>
+                  <div class="notes-item">
+                    <span class="diamond amber xs notes-bullet"></span>
+                    <span>修复动态代理池批量导入含空行时计数偏移问题</span>
+                  </div>
+                </div>
+              </div>`;
+
+  return `
+    ${renderRecededHomeBg()}
+    <div class="sheet-scrim">
+      <div class="vertex-sheet">
+        <!-- Zone 1: Drag Handle + Serif Header -->
+        <div class="sheet-handle-wrap"><div class="sheet-handle"></div></div>
+        <div class="sheet-header">
+          <span class="sheet-title">${sheetTitle}</span>
+          ${headerRight}
+        </div>
+
+        <!-- Zone 2: Alabaster Version Upgrade Overview Strip -->
+        <div class="version-summary-card">
+          <div class="vs-top">
+            <div class="vs-span">
+              <span class="vs-old">v1.0.0</span>
+              <span class="vs-arrow">${ICONS.arrowRight}</span>
+              <span class="vs-new">${targetVer}</span>
+            </div>
+            ${channelPill}
+          </div>
+          <div class="vs-meta">${metaLine}</div>
+        </div>
+
+        <!-- Signature Atelier Crosshair Divider -->
+        <div class="sheet-arch-line"></div>
+
+        <!-- Zone 3: Scrollable Release Notes Card -->
+        <div class="notes-wrap">
+          <div class="notes-head">
+            <span class="notes-label">更新内容</span>
+            <span class="notes-count">8 项变更</span>
+          </div>
+          <div class="notes-scroll-card">
+            <div class="notes-scrollbar"></div>
+            <div class="notes-inner">
+              ${notesHTML}
+            </div>
+            <div class="notes-fade-bottom"></div>
+          </div>
+        </div>
+
+        <!-- Zone 4: Sticky Bottom Dock -->
+        <div class="sheet-bottom-dock">
+          ${bottomDockHTML}
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ==================== MOUNT BOARDS ==================== */
+function mountAll() {
+  // Board 1: Panoramic 4-state overview
+  document.getElementById('b1-row').innerHTML = [
+    phoneShell('1A', 'sky', '监控页 · 版本与更新', '发现新版态 · 实景嵌入', renderMonitorWithUpdate(true)),
+    phoneShell('1B', '', '更新抽屉 · 态 A 发现新版', '可滚说明 + 固定操作区', renderAppUpdateSheet('A')),
+    phoneShell('1C', 'sky', '更新抽屉 · 态 B 下载中', '细轨进度 + 等宽数值', renderAppUpdateSheet('B1')),
+    phoneShell('1D', 'emerald', '更新抽屉 · 态 C 待安装', 'SHA-256 已校验', renderAppUpdateSheet('C1')),
+  ].join('');
+
+  // Board 2: Dual states + Beta verifying + Error fallback
+  document.getElementById('b2-row').innerHTML = [
+    phoneShell('2A', 'emerald', '监控页 · 正常最新版', '最新版徽章 + 检查更新', renderMonitorWithUpdate(false)),
+    phoneShell('2B', 'sky', '监控页 · 发现新版本', '有新版徽章 + 查看更新', renderMonitorWithUpdate(true)),
+    phoneShell('2C', 'amber', '更新抽屉 · 校验中 & 测试版', '琥珀测试版 + SHA-256', renderAppUpdateSheet('B2')),
+    phoneShell('2D', 'rose', '更新抽屉 · 下载失败兜底', '玫瑰红提示 + 重试/浏览器', renderAppUpdateSheet('C2')),
+  ].join('');
+
+  // Standalone High-Res Mobile-Width Inspection Frames
+  document.getElementById('board-frame-monitor').innerHTML = `
+    <div class="phones-row tight">
+      ${phoneShell('最新态', 'emerald', '监控页 · 已是最新版', 'MonitorScreen 下半区', renderMonitorWithUpdate(false))}
+      ${phoneShell('有新版', 'sky', '监控页 · 发现新版本', '右上徽章 + 柔蓝查看更新', renderMonitorWithUpdate(true))}
+    </div>`;
+
+  document.getElementById('board-frame-a').innerHTML =
+    phoneShell('态 A', '', 'AppUpdateSheet · 发现新版本', '更新内容 + 固定底栏', renderAppUpdateSheet('A'));
+
+  document.getElementById('board-frame-b').innerHTML =
+    phoneShell('态 B', 'sky', 'AppUpdateSheet · 下载与校验中', '结构锁定 · 零跳动', renderAppUpdateSheet('B1'));
+
+  document.getElementById('board-frame-c').innerHTML = `
+    <div class="phones-row tight">
+      ${phoneShell('态 C1', 'emerald', '校验通过 · 待安装', 'SHA-256 已校验 + 立即安装', renderAppUpdateSheet('C1'))}
+      ${phoneShell('态 C2', 'rose', '下载失败 · 兜底态', '玫瑰红轻提示 + 重试/浏览器', renderAppUpdateSheet('C2'))}
+    </div>`;
+
+  const params = new URLSearchParams(window.location.search);
+  const board = params.get('board') || '1';
+  const el = document.getElementById('board-' + board);
+  if (el) {
+    el.classList.add('active');
+  } else {
+    document.getElementById('board-1').classList.add('active');
+  }
+}
+
+mountAll();
+</script>
+</body>
+</html>

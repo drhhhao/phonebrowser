@@ -36,8 +36,10 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.NetworkCheck
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -76,6 +78,9 @@ import com.phonebrowser.app.proxy.ProxyEngineService
 import com.phonebrowser.app.proxy.ProxyManager
 import com.phonebrowser.app.proxy.ProxyParser
 import com.phonebrowser.app.proxy.ProxyPrerequisiteMonitor
+import com.phonebrowser.app.update.AppUpdateManager
+import com.phonebrowser.app.update.ManualCheckResult
+import com.phonebrowser.app.update.UpdateSheetPhase
 import com.phonebrowser.app.ui.components.CompactTextField
 import com.phonebrowser.app.ui.components.CrosshairFrame
 import com.phonebrowser.app.ui.components.DiamondDot
@@ -115,6 +120,7 @@ fun MonitorScreen(
     proxyManager: ProxyManager,
     slotManager: BrowserSlotManager,
     prerequisiteMonitor: ProxyPrerequisiteMonitor,
+    updateManager: AppUpdateManager,
     scrollToPreProxySignal: Int = 0
 ) {
     val context = LocalContext.current
@@ -126,6 +132,7 @@ fun MonitorScreen(
     val preProxyEnabled by repository.preProxyEnabled.collectAsState()
     val preProxyUrl by repository.preProxyUrl.collectAsState()
     val prereqState by prerequisiteMonitor.state.collectAsState()
+    val updateState by updateManager.state.collectAsState()
 
     var preProxyInput by remember(preProxyUrl) {
         mutableStateOf(preProxyUrl.ifBlank { ProfileRepository.DEFAULT_PRE_PROXY_URL })
@@ -762,6 +769,199 @@ fun MonitorScreen(
             }
         }
 
+        // App Version & Update Card (aligned with Atelier Vertex proof)
+        item(key = "app_update_section") {
+            Spacer(Modifier.height(14.dp))
+            val available = updateState.availableRelease
+            val (badgeBg, badgeDot, badgeFg, badgeText) = when {
+                updateState.isChecking -> QuadStatus(VertexSkySoft, VertexSky, VertexSky, "检测中")
+                available != null -> QuadStatus(VertexSkySoft, VertexSky, VertexSky, "有新版")
+                else -> QuadStatus(DiamondEmeraldSoft, DiamondEmerald, DiamondEmeraldText, "最新版")
+            }
+
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "版本与更新",
+                        color = InkTertiary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.2.sp
+                    )
+                    Surface(
+                        color = badgeBg,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                if (available != null) {
+                                    updateManager.openUpdateSheet()
+                                }
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            DiamondDot(color = badgeDot, size = 4.8.dp)
+                            Text(
+                                text = badgeText,
+                                color = badgeFg,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                val cardBorder = if (available != null) Color(0x472563EB) else SwissLine
+                SwissCard(borderColor = cardBorder) {
+                    // Row 1: Current version + status subtitle + check/view update button
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = available != null) {
+                                updateManager.openUpdateSheet()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "PhoneBrowser",
+                                    color = InkPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "v${updateState.currentVersionName.removePrefix("v")}",
+                                    color = InkTertiary,
+                                    fontFamily = AtelierMonoFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                            val subtitleText = when {
+                                updateState.isChecking -> "正在检测新版本"
+                                available != null && updateState.phase == UpdateSheetPhase.DOWNLOADING ->
+                                    "正在下载 ${updateState.progressPercent}%"
+                                available != null && updateState.phase == UpdateSheetPhase.VERIFYING ->
+                                    "校验安装包中"
+                                available != null && updateState.phase == UpdateSheetPhase.READY_TO_INSTALL ->
+                                    "新版已就绪，待安装"
+                                available != null ->
+                                    "可升级至 ${available.tagName}"
+                                else -> "已是最新版本"
+                            }
+                            val subtitleColor = when {
+                                updateState.isChecking -> VertexSky
+                                available != null && updateState.phase == UpdateSheetPhase.READY_TO_INSTALL -> DiamondEmeraldText
+                                available != null -> VertexSky
+                                else -> InkTertiary
+                            }
+                            Text(
+                                text = subtitleText,
+                                color = subtitleColor,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (available != null) {
+                            val btnLabel = when (updateState.phase) {
+                                UpdateSheetPhase.DOWNLOADING -> "${updateState.progressPercent}%"
+                                UpdateSheetPhase.VERIFYING -> "校验中"
+                                UpdateSheetPhase.READY_TO_INSTALL -> "去安装"
+                                else -> "查看更新"
+                            }
+                            VertexSoftSkyButton(
+                                text = btnLabel,
+                                icon = Icons.Outlined.SystemUpdateAlt,
+                                onClick = { updateManager.openUpdateSheet() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        } else {
+                            VertexSecondaryButton(
+                                text = if (updateState.isChecking) "检测中" else "检查更新",
+                                enabled = !updateState.isChecking,
+                                icon = Icons.Outlined.Refresh,
+                                onClick = {
+                                    scope.launch {
+                                        when (val res = updateManager.checkNowManual()) {
+                                            is ManualCheckResult.UpdateAvailable -> {
+                                                // Sheet opens automatically
+                                            }
+                                            ManualCheckResult.UpToDate -> {
+                                                Toast.makeText(context, "当前已是最新版本", Toast.LENGTH_SHORT).show()
+                                            }
+                                            ManualCheckResult.NoReleasePublished -> {
+                                                Toast.makeText(context, "当前仓库暂无已发布版本", Toast.LENGTH_SHORT).show()
+                                            }
+                                            is ManualCheckResult.Failed -> {
+                                                Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    InsetDivider()
+
+                    // Row 2: Auto-check switch
+                    InsetSwitchRow(
+                        title = "自动检测更新",
+                        subtitle = "启动静默检查更新",
+                        checked = updateState.autoCheckEnabled,
+                        onCheckedChange = { enabled ->
+                            updateManager.setAutoCheckEnabled(enabled)
+                        }
+                    )
+
+                    InsetDivider()
+
+                    // Row 3: Include Pre-release switch
+                    InsetSwitchRow(
+                        title = "接收测试版",
+                        subtitle = "包含预发布版本",
+                        checked = updateState.includePreRelease,
+                        onCheckedChange = { enabled ->
+                            updateManager.setIncludePreRelease(enabled)
+                            Toast.makeText(
+                                context,
+                                if (enabled) "已开启测试版通道，可点检查更新" else "已切回正式版通道",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    )
+                }
+            }
+        }
+
         // Compact Runtime Logs Card
         item(key = "logs_section") {
             Spacer(Modifier.height(14.dp))
@@ -877,6 +1077,13 @@ fun MonitorScreen(
         )
     }
 }
+
+private data class QuadStatus(
+    val bg: Color,
+    val dot: Color,
+    val fg: Color,
+    val label: String
+)
 
 @Composable
 private fun MiniSkySparkline(
