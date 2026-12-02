@@ -1,0 +1,306 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (SemVer, e.g. v1.1.0 or v1.1.0-rc.1)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark release as pre-release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Test, Sign & Publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and validate release metadata
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag_name }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG_NAME="$INPUT_TAG"
+          else
+            TAG_NAME="$REF_NAME"
+          fi
+
+          if [[ ! "$TAG_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid tag '$TAG_NAME'. Expected SemVer tag like v1.1.0 or v1.1.0-rc.1."
+            exit 1
+          fi
+
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
+          PRERELEASE_PART="${BASH_REMATCH[4]}"
+          VERSION_NAME="${TAG_NAME#v}"
+
+          if [ -n "$PRERELEASE_PART" ]; then
+            IS_PRERELEASE="true"
+            if [[ "$PRERELEASE_PART" =~ ([0-9]+)$ ]]; then
+              PRERELEASE_NUM=$((10#${BASH_REMATCH[1]}))
+            else
+              PRERELEASE_NUM=1
+            fi
+            if [ "$PRERELEASE_NUM" -lt 1 ]; then PRERELEASE_NUM=1; fi
+            if [ "$PRERELEASE_NUM" -gt 98 ]; then PRERELEASE_NUM=98; fi
+            SUFFIX="$PRERELEASE_NUM"
+          else
+            IS_PRERELEASE="false"
+            SUFFIX=99
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_PRERELEASE" = "true" ]; then
+            IS_PRERELEASE="true"
+          fi
+
+          VERSION_CODE=$(( (10#$MAJOR * 1000000) + (10#$MINOR * 10000) + (10#$PATCH * 100) + SUFFIX ))
+
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+          echo "Resolved release: tag=$TAG_NAME versionName=$VERSION_NAME versionCode=$VERSION_CODE prerelease=$IS_PRERELEASE"
+
+      - name: Security check (no tracked secrets or keystores)
+        shell: bash
+        run: |
+          set -euo pipefail
+          FORBIDDEN=$(git ls-files | grep -E '(^|/)(local\.properties|keystore\.properties|secrets\.properties|.*\.(jks|keystore))$' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error::Forbidden sensitive files tracked in git:"
+            echo "$FORBIDDEN"
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Gradle wrapper is executable
+        shell: bash
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests gate
+        shell: bash
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Prepare Release Keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required signing secret: $var"
+              exit 1
+            fi
+          done
+
+          KEYSTORE_PATH="$RUNNER_TEMP/phonebrowser-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::Decoded keystore file is empty."
+            exit 1
+          fi
+
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "Verified Release Keystore alias '$ANDROID_KEY_ALIAS'."
+
+      - name: Build signed Release APK (arm64-v8a)
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/phonebrowser-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease \
+            -PversionName="${{ steps.meta.outputs.version_name }}" \
+            -PversionCode="${{ steps.meta.outputs.version_code }}" \
+            --stacktrace
+
+      - name: Verify APK signature and package release assets
+        id: assets
+        shell: bash
+        env:
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "::error::Signed Release APK not found at $APK_SRC (check signing configuration)."
+            ls -la app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under Android SDK build-tools ($SDK_ROOT)."
+            exit 1
+          fi
+
+          "$APKSIGNER" verify --print-certs "$APK_SRC"
+
+          mkdir -p dist
+          APK_NAME="PhoneBrowser-${TAG_NAME}-arm64-v8a.apk"
+          cp "$APK_SRC" "dist/$APK_NAME"
+          (
+            cd dist
+            sha256sum "$APK_NAME" > SHA256SUMS.txt
+          )
+
+          APK_SHA256=$(awk '{print $1}' dist/SHA256SUMS.txt)
+          APK_SIZE_MB=$(awk -v b="$(stat -c%s "dist/$APK_NAME")" 'BEGIN { printf "%.2f MB", b / 1048576 }')
+
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          echo "apk_size=$APK_SIZE_MB" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up decoded keystore
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/phonebrowser-release.jks"
+
+      - name: Prepare release notes
+        id: notes
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          APK_NAME: ${{ steps.assets.outputs.apk_name }}
+          APK_SHA256: ${{ steps.assets.outputs.apk_sha256 }}
+          APK_SIZE: ${{ steps.assets.outputs.apk_size }}
+        run: |
+          set -euo pipefail
+
+          META_FILE="$RUNNER_TEMP/release_meta.md"
+          cat > "$META_FILE" <<EOF
+          ### Release Artifacts
+
+          | Field | Value |
+          | :--- | :--- |
+          | APK | \`${APK_NAME}\` (${APK_SIZE}) |
+          | ABI | \`arm64-v8a\` |
+          | Version | \`${VERSION_NAME}\` (\`versionCode: ${VERSION_CODE}\`) |
+          | SHA-256 | \`${APK_SHA256}\` |
+          EOF
+
+          CHANGELOG_EXCERPT="$RUNNER_TEMP/changelog_excerpt.md"
+          awk -v ver="$VERSION_NAME" '
+            BEGIN { capture = 0; prefix = "## [" ver "]" }
+            index($0, prefix) == 1 { capture = 1; next }
+            capture && index($0, "## [") == 1 { exit }
+            capture { print }
+          ' CHANGELOG.md | sed -e '/./,$!d' > "$CHANGELOG_EXCERPT" || true
+          # Trim trailing blank lines and horizontal rules
+          python3 - "$CHANGELOG_EXCERPT" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          lines = p.read_text(encoding="utf-8").splitlines()
+          while lines and lines[-1].strip() in ("", "---"):
+              lines.pop()
+          p.write_text(("\n".join(lines) + "\n") if lines else "", encoding="utf-8")
+          PY
+
+          if [ -s "$CHANGELOG_EXCERPT" ]; then
+            NOTES_FILE="$RUNNER_TEMP/release_notes.md"
+            cat "$CHANGELOG_EXCERPT" > "$NOTES_FILE"
+            printf '\n---\n\n' >> "$NOTES_FILE"
+            cat "$META_FILE" >> "$NOTES_FILE"
+            echo "has_changelog=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changelog=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+          HAS_CHANGELOG: ${{ steps.notes.outputs.has_changelog }}
+          APK_NAME: ${{ steps.assets.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+
+          if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG_NAME already exists; updating assets."
+            gh release upload "$TAG_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              "dist/$APK_NAME" \
+              "dist/SHA256SUMS.txt" \
+              --clobber
+            exit 0
+          fi
+
+          ARGS=(
+            release create "$TAG_NAME"
+            --repo "$GITHUB_REPOSITORY"
+            "dist/$APK_NAME"
+            "dist/SHA256SUMS.txt"
+            --title "PhoneBrowser $TAG_NAME"
+            --target "$GITHUB_SHA"
+          )
+
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            ARGS+=(--prerelease)
+          fi
+
+          if [ "$HAS_CHANGELOG" = "true" ]; then
+            ARGS+=(--notes-file "$RUNNER_TEMP/release_notes.md")
+          else
+            ARGS+=(--generate-notes --notes "$(cat "$RUNNER_TEMP/release_meta.md")")
+          fi
+
+          gh "${ARGS[@]}"
+
+      - name: Upload Release APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhoneBrowser-release-${{ steps.meta.outputs.tag_name }}
+          path: |
+            dist/${{ steps.assets.outputs.apk_name }}
+            dist/SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error

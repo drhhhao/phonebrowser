@@ -8,6 +8,30 @@
 ## [Unreleased]
 
 ### Added
+- **GitHub Actions CI 与自动签名发版流水线**：
+  - 新增 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)（`main` 分支 push / PR 自动执行敏感文件拦截、全量单元测试、Debug APK 构建与产物归档）；
+  - 新增 [`.github/workflows/release.yml`](.github/workflows/release.yml)（推送 `v*` SemVer 标签或手动 `workflow_dispatch` 自动运行单测门禁、注入 GitHub Secrets Release 签名构建 `arm64-v8a` APK、`apksigner` 验签、生成 `SHA256SUMS.txt` 并发布 GitHub Release）；
+  - 增强 `app/build.gradle.kts` 支持环境变量 / 本地 `keystore.properties` 签名注入及 `-PversionName` / `-PversionCode` 构建期版本号覆盖，并修正 `gradlew` Linux 可执行权限位。
+- **对标 RoxyBrowser 补齐环境本地数据与会话保留全链路（标签页 / 历史 / 书签 / 密码 / 优雅退出刷盘与 Cookie 自动双向同步）**：
+  - 新增纯 Kotlin 原子持久化存储 `ProfileBrowserDataStore.kt`（按环境隔离存放于 `files/profile_browser_data/<profileId>/`，不跨进程触碰主进程单例）及配套单元测试 `ProfileBrowserDataStoreTest.kt`、`ProxyControlServerTest.kt`；
+  - **保留标签页（`keepTabsOnClose`）**：接入 GeckoView `ProgressDelegate.onSessionStateChange`、`flushSessionState()` 与 `restoreState(SessionState)`，实时及退前持久化标签页列表、活跃索引与后退/前进会话栈；下次启动在指纹扩展就绪后恢复上次全部标签（非活跃标签采用按需懒恢复，避免多标签同时加载导致代理突发与内存峰值），关闭开关时自动清空旧快照并按预设启动页打开；
+  - **记录浏览历史（`saveHistory`）**：接入 GeckoView `GeckoSession.HistoryDelegate`（`onVisited` / `getVisited`）与 `onTitleChange` 标题回填，按环境独立持久化访问记录；新增浏览器内 `BrowserHistorySheet`（搜索、直达、单条删除、清空）与地址栏实时历史联想建议；
+  - **加载自定义书签（`enableBookmarks`）**：支持窗口级 `BrowserProfile.customBookmarks` 与全局共享书签 `ProfileRepository.globalBookmarks`（纳入全量备份导出/恢复），新增 `BookmarkManagerSheet`（单条添加、一键收藏当前页、支持 Chrome/Firefox HTML 与 `标题|网址` 批量导入）及控制面 `POST /save_bookmarks` 跨进程同步；开启后起始页与地址栏加载用户自定义书签；
+  - **密码保存与自动填充（`forbidSavePassword`）**：在 `GeckoConfigBuilder` 双写 `signon.rememberSignons` 与 `signon.autofillForms`，接入 `GeckoRuntimeSettings.Builder.loginAutofillEnabled`、`Autocomplete.StorageDelegate`（含防钓鱼域名匹配与窗口预设平台账号融合）及 `GeckoSession.PromptDelegate`（`onLoginSave` 原生保存确认 + `onLoginSelect` 键盘上方非模态悬浮填充条，零 JS 注入且不抢焦点）；在 `BrowserActivity` 与 `GeckoView` 禁用宿主机 Android/OEM Autofill 框架防止跨环境凭据泄漏与双重弹窗，并在浏览器抽屉新增 `BrowserPasswordsSheet`（支持显隐、复制、2FA 验证码复制、手动新增与清理）；
+  - **优雅退出刷盘与防覆盖智能 Cookie 同步**：新增 `BrowserCookieSyncCoordinator.kt` 及单测 `BrowserCookieSyncCoordinatorTest.kt`，收口启动 `CONFIG_APPLIED` 双发竞态、端口未就绪延后导入与未就绪退出误覆盖防护；监听 `GeckoRuntime.Delegate.onShutdown()`（真机实测 `sessionCheckpoints.json` 全量完成至 `profile-before-change: true`、`cookies.sqlite-wal` 刷盘归零，搭配 `3s`/`2.5s` 兜底超时并将切环境等待上限增至 `5s`）；退出与切后台自动静默导出最新 Cookie 回写主进程 SQLite，启动时通过规范化 SHA-256 哈希比对仅在首次导入、手动修改或 `cookies.sqlite` 缺失时注入（严格遵守 `clearCookieOnLaunch`）；
+  - **真机实测收口（Xiaomi 13 / GeckoView 153）**：过滤 `VISIT_REDIRECT_SOURCE` / `VISIT_REDIRECT_SOURCE_PERMANENT` 避免 301 重定向重复记录并在 `onPageStart` 及时复位标题消除旧页标题污染与无标题页残留「新标签页」；优化地址栏弹层首次展开即展示「最近浏览」与 2 行防挤压「自定义书签」卡片（编辑输入后再实时过滤联想）。
+- **外部应用唤起防泄漏拦截机制（`intent://` 与外部 Scheme 安全门禁）**：
+  - 新增纯逻辑解析器 `ExternalAppUriParser.kt` 及单元测试 `ExternalAppUriParserTest.kt`，精准区分浏览器内建协议与外部应用唤起（`intent://`、`tg://`、`market://`、`mailto:` 等），提取目标包名、校验安全 `http(s)` 回退链接（过滤 `javascript:`/`file:` 等恶意回退），并标记 `com.google.android.gms` 等高风险系统服务；
+  - `BrowserActivity.kt` 实现 `NavigationDelegate.onLoadRequest()`，拦截所有外部应用唤起并弹出 `Atelier Vertex` 风格防泄漏确认框（默认「保持隔离」、可选「网页内打开」或经 `component = null` + `CATEGORY_BROWSABLE` + 去授权 flag 加固的「仍要唤起本机」），同时防止被拦截的外部 URI 污染底部地址栏。
+- **纯净模式 UI 分层与强风控 iOS 锁定（Atelier Vertex）**：
+  - 增强 `CommonComponents.kt` 中的 `InlineMiniSegmented` 与 `InsetSegmentedRow`，支持整组禁用态（扁平低饱和轨道与无阴影选中胶囊）、单项禁用态（`disabledValues` 锁定图标 `Icons.Outlined.Lock` 与不可点击）及自定义 `subtitleContent`；
+  - `ProfileEditorScreen.kt` Tab 3「渲染与媒体」按引擎真实能力分层展示：纯净模式下顶部展示 `5项原生 · 4项仅JS`，依次为 **3 项全原生**（`WebGL 元数据`、`WebGPU`、`字体` 上移紧随其后，翡翠绿菱形点）、**2 项部分原生**（`WebGL 图像` 仅 MSAA、`AudioContext` 仅采样率，琥珀色菱形点），底部以 `#F5F5F7` 分隔条（`纯净未启用 / 仅JS生效`）收纳 **4 项仅 JS 置灰禁用项**（`Canvas`、`ClientRects`、`SpeechVoices`、`媒体设备`）；更新「风控对抗模式」绿条为 `C++ 原生防关联 / 零JS注入`，更新顶部概要卡 `Canvas/GL` 为 `原生防关联`；
+  - 纯净模式下在 Tab 0「操作系统」与 `DeviceModelPickerSheet` 中锁定跨内核 `iOS 模拟` / `Apple iPhone`（平铺浅灰卡片、`已禁用` 徽章、`强风控禁跨内核` 副标题与锁标，底部状态切换为 `纯净模式仅限安卓`）；从 iOS 开启纯净模式时自动切回随机安卓同源模板（保留 `seed`）并弹出提示，同时将 `Canvas BLOCK` 回退为 `NOISE`。
+- **多进程区域同步与 C++ 防关联引擎增强（完成 `REPORT.md` + `RECHECK.md` 实机验收闭环）**：
+  - `PhoneBrowserApp.kt` + `GeckoConfigBuilder.kt` + `BrowserActivity.kt`：在启动前落盘 `files/gecko_configs/active_locales.txt`，由 `:browser*` 及 GeckoView `:tab*` 内容子进程在 `PhoneBrowserApp.onCreate()` 读取并同步 `Locale.setDefault()` / `LocaleList.setDefault()` / `resources`（严格遵守零访问主进程单例红线），彻底消除 `:tab_*` 继承宿主机 `zh-CN` 导致的 `Intl` 与 `langGroup` 泄漏；
+  - C++ 字体防检测重构：`NOISE` 模式采用 `layout.css.font-visibility = 1` + 空 `font.system.whitelist` + 强制 `font.name.sans-serif.{x-western,x-unicode,zh-CN} = "Roboto"` + 按 `seed` 派生的 `font.name.{serif,monospace}`、`font.size.{variable,monospace}` 与 `font.minimum-size`（彻底屏蔽 `MiSans` / `MI Lan Pro VF`，零多语种/中文错误页豆腐块，恢复 CreepJS `Fonts 7/51` 并激活各环境差异化 `font_preferences`）；
+  - 重启稳定与高熵原生信号：在官方 Stock GeckoView 153 AAR 上显式关闭 RAM-key FPP（`privacy.fingerprintingProtection = false`、`overrides = ""`、`remoteOverrides.enabled = false`），实现跨重启 Canvas/WebGL 100% 稳定、真机 Adreno 硬件能力自洽与 CreepJS 0 标红；升级 9 档精确整数 `apd`（`60/apd`，`apd=19..27`）移动端 DPR 桶、连续非整数存储配额（`15_000_000..52_400_000` KiB）、`SplitMix64` 派生 `webgl.msaa-samples`（`2`/`4`）、`media.cubeb.force_sample_rate`（`44100`/`48000`）、`ui.prefersReducedMotion`，并将 18 套安卓模板均分 `4 / 6 / 8` 核；
+  - Fenix 同源区域对齐：`alignLanguagesToGeckoLocales()` 与 `ProxyManager` 保留完整区域主标签（如 `tr-TR, tr, en-US`）同时映射 `intl.locale.requested = "tr"`，使 `navigator.language`、`Accept-Language` 与 SpiderMonkey `Intl` 统一解析为 `tr-TR`。
 - 建立面向多 AI 无缝接手与长期维护的完整工程化规范体系：
   - 新增根目录 [`AGENTS.md`](AGENTS.md) 与 [`CLAUDE.md`](CLAUDE.md) AI 自动入口契约，置顶**防幻觉与高频需求校准协议**（先查源码零脑补、《动手前对齐摘要》、分阶段停靠校准、最小改动原则）及 7 条硬性架构红线；
   - 新增 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)（双进程拓扑、`ProxyControlServer` IPC 协议、双层防检测映射、SQLite JSON 演进规则与 ADR 决策记录）；
@@ -15,6 +39,15 @@
   - 新增 [`docs/UI_DESIGN_SYSTEM.md`](docs/UI_DESIGN_SYSTEM.md)（`Atelier Vertex` 视觉 Token、三轨字体、弹簧动效、打板前置流程与二级标签字数铁律）；
   - 新增 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) 实战排障指南；
   - 初始化 Git 仓库与 `.gitignore`，校准并升级 [`README.md`](README.md)。
+
+### Fixed
+- 修复 `RECHECK2` 审计暴露的非真机配置异常（消除 Fingerprint.com `Rare Device: Yes` 与 `Suspect Score` 异常抬升）：
+  - `BrowserSlotManager.kt` + `GeckoConfigBuilder.kt`：读取宿主机物理屏短边像素并动态收敛整数 `apd` DPR 档位，确保 CSS 视口宽严格落在经真机实测零红灯的 `360..410 px` 区间（`1080×2400` 屏精确保留 `3.0 / 2.8571 / 2.7273` 三档即 `360×800 / 378×840 / 396×880`，剔除触发 `Rare Device: Yes` 的 `342px`、`414×920` 与 `486×1080` 档）；
+  - 对齐官方 GeckoView 153 `greprefs.js` 安卓默认值：保留 `layout.css.font-visibility = 1`、`font.system.whitelist = ""` 与 `sans-serif = "Roboto"`（继续屏蔽 `MiSans`/`MI Lan Pro VF` 且零豆腐块、CreepJS `Fonts 7/51`），将 `font.size.variable` 固定 `16`、`font.size.monospace` 固定 `12`、`font.minimum-size` 固定 `0`、`font.name.monospace` 固定 `"Droid Sans Mono"`（移除 `"Cutive Mono"`）；
+  - 将 `ui.prefersReducedMotion` 显式固定写入 `0`（同步覆盖旧环境 `prefs.js` 中已持久化的 `1`）。
+- 修复 `geo.provider.network.url` 中 JSON 双引号在 `$MOZ_DEFAULT_PREFS` YAML 序列化时触发的解析告警（改用 `%22` 百分号编码），并移除无效的 `font.size-adjust.*` 偏好键；
+- 确保 `ProfileRepository.clearProfileStorageDir()` 在删除或重置环境时同步递归清理 `cache/<profileId>` 目录（与 `gecko_profiles/<id>`、`gecko_configs/<id>.yaml` 保持一致）；
+- 保持非纯净 Hook 模式（`page_hook_template.js`）下主线程与 Worker 确定性钩子、错误堆栈清洗及 Firefox UA 免 JS 像素扰动策略与引擎层对齐。
 
 ---
 
