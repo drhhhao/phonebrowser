@@ -1,6 +1,7 @@
 package com.phonebrowser.app.proxy
 
 import com.phonebrowser.app.data.model.AutoOrCustomMode
+import com.phonebrowser.app.data.model.BookmarkItem
 import com.phonebrowser.app.data.model.BrowserProfile
 import com.phonebrowser.app.data.model.DeviceTemplates
 import com.phonebrowser.app.data.model.DisplayLanguageMode
@@ -13,6 +14,7 @@ import com.phonebrowser.app.data.model.RuntimePayloadForExtension
 import com.phonebrowser.app.data.model.SessionRotationMode
 import com.phonebrowser.app.data.model.WebRtcMode
 import com.phonebrowser.app.data.model.generateSessionToken
+import com.phonebrowser.app.data.storage.ProfileBrowserDataStore
 import com.phonebrowser.app.data.storage.ProfileRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +112,16 @@ class ProxyManager(private val repository: ProfileRepository) {
             onSlotClosed = { pid, slot ->
                 stopTunnel(pid)
                 onSlotReleased?.invoke(pid, slot)
+            },
+            onSaveBookmarks = { pid, bookmarksJson ->
+                val p = repository.getProfile(pid) ?: return@ProxyControlServer false
+                val parsed = runCatching {
+                    json.decodeFromString<List<BookmarkItem>>(bookmarksJson)
+                }.getOrNull() ?: return@ProxyControlServer false
+                val normalized = ProfileBrowserDataStore.mergeBookmarks(parsed, emptyList())
+                repository.saveProfile(p.copy(customBookmarks = normalized))
+                appendLog(p.name, "已同步自定义书签 (${normalized.size} 条)")
+                true
             }
         )
         val p = srv.start()
@@ -421,7 +433,7 @@ class ProxyManager(private val repository: ProfileRepository) {
             DisplayLanguageMode.FOLLOW_IP -> {
                 val cc = exitIp?.countryCode.orEmpty()
                 if (cc.isNotBlank()) DeviceTemplates.languagesForCountry(cc).firstOrNull().orEmpty()
-                else fp.displayLanguage.ifBlank { effectiveLangs.firstOrNull().orEmpty() }
+                else effectiveLangs.firstOrNull().orEmpty().ifBlank { fp.displayLanguage }
             }
             DisplayLanguageMode.FOLLOW_LANGUAGE -> effectiveLangs.firstOrNull().orEmpty()
             DisplayLanguageMode.CUSTOM -> fp.displayLanguage.ifBlank { "en-US" }

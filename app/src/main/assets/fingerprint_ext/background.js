@@ -393,7 +393,7 @@
     await notifyConfigApplied(payload);
   }
 
-  async function handleExportCookies(requestId) {
+  async function handleExportCookies(requestId, silent) {
     try {
       const list = await browser.cookies.getAll({});
       const normalized = list.map((c) => ({
@@ -409,6 +409,7 @@
       sendToNative({
         type: "COOKIES_EXPORTED",
         requestId,
+        silent: !!silent,
         ok: true,
         count: normalized.length,
         cookiesJson: JSON.stringify(normalized, null, 2)
@@ -417,13 +418,21 @@
       sendToNative({
         type: "COOKIES_EXPORTED",
         requestId,
+        silent: !!silent,
         ok: false,
         error: String(e)
       });
     }
   }
 
-  async function handleImportCookies(requestId, rawJson) {
+  function normalizeSameSite(raw) {
+    const s = String(raw || "").toLowerCase();
+    if (s === "lax" || s === "strict" || s === "no_restriction") return s;
+    if (s === "none") return "no_restriction";
+    return null;
+  }
+
+  async function handleImportCookies(requestId, rawJson, silent) {
     try {
       const items = JSON.parse(rawJson);
       if (!Array.isArray(items)) throw new Error("Cookie JSON 必须是数组格式");
@@ -444,17 +453,30 @@
         if (String(c.domain).startsWith(".")) {
           cookieObj.domain = c.domain;
         }
+        const ss = normalizeSameSite(c.sameSite);
+        if (ss && (ss !== "no_restriction" || cookieObj.secure)) {
+          cookieObj.sameSite = ss;
+        }
         if (c.expirationDate && Number(c.expirationDate) > 0) {
           cookieObj.expirationDate = Number(c.expirationDate);
         }
         try {
           await browser.cookies.set(cookieObj);
           imported++;
-        } catch (_) {}
+        } catch (_) {
+          if (cookieObj.sameSite) {
+            try {
+              delete cookieObj.sameSite;
+              await browser.cookies.set(cookieObj);
+              imported++;
+            } catch (_) {}
+          }
+        }
       }
       sendToNative({
         type: "COOKIES_IMPORTED",
         requestId,
+        silent: !!silent,
         ok: true,
         count: imported
       });
@@ -462,6 +484,7 @@
       sendToNative({
         type: "COOKIES_IMPORTED",
         requestId,
+        silent: !!silent,
         ok: false,
         error: String(e)
       });
@@ -488,9 +511,9 @@
         if (msg.type === "SET_CONFIG" && msg.payload) {
           await applyPayload(msg.payload);
         } else if (msg.type === "EXPORT_COOKIES") {
-          await handleExportCookies(msg.requestId || "");
+          await handleExportCookies(msg.requestId || "", !!msg.silent);
         } else if (msg.type === "IMPORT_COOKIES") {
-          await handleImportCookies(msg.requestId || "", msg.cookiesJson || "[]");
+          await handleImportCookies(msg.requestId || "", msg.cookiesJson || "[]", !!msg.silent);
         }
       });
       port.onDisconnect.addListener(() => {

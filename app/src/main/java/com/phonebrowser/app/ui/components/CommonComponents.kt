@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -579,65 +580,112 @@ fun <T> InlineMiniSegmented(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    disabledValues: Set<T> = emptySet()
 ) {
     val haptic = LocalHapticFeedback.current
     val compact = options.size >= 4
+    val trackBg = if (enabled) Color(0xFFF3F3F5) else Color(0xFFEFEFF1)
+    val trackBorder = if (enabled) SwissLineSoft else Color(0xFFE6E6E8)
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(9.dp))
-            .background(Color(0xFFF3F3F5))
-            .border(0.6.dp, SwissLineSoft, RoundedCornerShape(9.dp))
+            .background(trackBg)
+            .border(0.6.dp, trackBorder, RoundedCornerShape(9.dp))
             .padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         options.forEach { (value, label) ->
             val active = value == selected
+            val itemDisabled = value in disabledValues
+            val interactive = enabled && !itemDisabled
             val bg by animateColorAsState(
-                targetValue = if (active) PaperWhite else Color.Transparent,
+                targetValue = when {
+                    !enabled && active -> Color(0xFFF7F7F8)
+                    active -> PaperWhite
+                    else -> Color.Transparent
+                },
                 label = "miniSegBg"
             )
             val fg by animateColorAsState(
-                targetValue = if (active) InkPrimary else InkSecondary,
+                targetValue = when {
+                    !enabled && active -> Color(0xFFA0A0A0)
+                    !enabled -> Color(0xFFC2C2C2)
+                    itemDisabled -> Color(0xFFBDBDBD)
+                    active -> InkPrimary
+                    else -> InkSecondary
+                },
                 label = "miniSegFg"
             )
             Box(
                 modifier = Modifier
                     .then(
-                        if (active) {
-                            Modifier.shadow(
+                        when {
+                            active && enabled -> Modifier.shadow(
                                 elevation = 1.5.dp,
                                 shape = RoundedCornerShape(7.dp),
                                 ambientColor = Color(0x18000000),
                                 spotColor = Color(0x18000000)
                             )
-                        } else Modifier
+                            else -> Modifier
+                        }
                     )
                     .clip(RoundedCornerShape(7.dp))
                     .background(bg)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        if (!active) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelect(value)
+                    .then(
+                        if (active && !enabled) {
+                            Modifier.border(0.6.dp, Color(0xFFE4E4E6), RoundedCornerShape(7.dp))
+                        } else {
+                            Modifier
                         }
-                    }
+                    )
+                    .then(
+                        if (interactive) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (!active) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelect(value)
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(
                         horizontal = if (compact) 6.5.dp else 10.dp,
                         vertical = if (compact) 4.5.dp else 5.dp
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = label,
-                    color = fg,
-                    fontSize = if (compact) 11.sp else 12.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    if (enabled && itemDisabled) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = Color(0xFFBDBDBD),
+                            modifier = Modifier.size(10.dp)
+                        )
+                    }
+                    Text(
+                        text = label,
+                        color = fg,
+                        fontSize = if (compact) 11.sp else 12.sp,
+                        fontWeight = when {
+                            active && enabled -> FontWeight.SemiBold
+                            active && !enabled -> FontWeight.Medium
+                            else -> FontWeight.Normal
+                        },
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -704,11 +752,15 @@ fun <T> InsetSegmentedRow(
     selected: T,
     onSelect: (T) -> Unit,
     subtitle: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    disabledValues: Set<T> = emptySet(),
+    subtitleContent: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (!enabled) Modifier.background(Alabaster) else Modifier)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -716,17 +768,20 @@ fun <T> InsetSegmentedRow(
         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
             Text(
                 text = label,
-                color = InkPrimary,
+                color = if (enabled) InkPrimary else Color(0xFFA3A3A3),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (!subtitle.isNullOrBlank()) {
+            if (subtitleContent != null) {
+                Spacer(Modifier.height(2.dp))
+                subtitleContent()
+            } else if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = InkTertiary,
+                    color = if (enabled) InkTertiary else Color(0xFFB3B3B3),
                     fontSize = 11.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -736,7 +791,9 @@ fun <T> InsetSegmentedRow(
         InlineMiniSegmented(
             options = options,
             selected = selected,
-            onSelect = onSelect
+            onSelect = onSelect,
+            enabled = enabled,
+            disabledValues = disabledValues
         )
     }
 }

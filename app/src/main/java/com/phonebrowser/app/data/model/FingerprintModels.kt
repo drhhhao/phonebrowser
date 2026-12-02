@@ -291,6 +291,53 @@ data class WindowPreferences(
 )
 
 @Serializable
+data class BookmarkItem(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String = "",
+    val url: String = "",
+    val folder: String = ""
+)
+
+@Serializable
+data class SavedTabRecord(
+    val id: String = UUID.randomUUID().toString(),
+    val url: String = "",
+    val title: String = "新标签页",
+    val isStartPage: Boolean = false,
+    val sessionStateJson: String = "",
+    val lastAccessedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+data class SavedTabsSnapshot(
+    val activeIndex: Int = 0,
+    val tabs: List<SavedTabRecord> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+data class BrowserHistoryEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val url: String = "",
+    val title: String = "",
+    val visitedAt: Long = System.currentTimeMillis(),
+    val visitCount: Int = 1
+)
+
+@Serializable
+data class SavedLoginEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val origin: String = "",
+    val formActionOrigin: String = "",
+    val httpRealm: String = "",
+    val username: String = "",
+    val password: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val lastUsedAt: Long = 0L
+)
+
+@Serializable
 data class BrowserProfile(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -306,6 +353,7 @@ data class BrowserProfile(
     val accountPassword: String = "",
     val totpSecret: String = "",
     val savedCookiesJson: String = "",
+    val customBookmarks: List<BookmarkItem> = emptyList(),
     val colorHex: Long = 0xFF3B82F6,
     val proxyBinding: ProfileProxyBinding = ProfileProxyBinding(),
     val fingerprint: FingerprintConfig = FingerprintConfig(),
@@ -407,7 +455,8 @@ data class AppBackupBundle(
     val profiles: List<BrowserProfile> = emptyList(),
     val proxyNodes: List<ProxyNode> = emptyList(),
     val dynamicTemplates: List<DynamicProxyTemplate> = emptyList(),
-    val dynamicApiPools: List<DynamicApiPool> = emptyList()
+    val dynamicApiPools: List<DynamicApiPool> = emptyList(),
+    val globalBookmarks: List<BookmarkItem> = emptyList()
 )
 
 fun generateSessionToken(length: Int = 10): String {

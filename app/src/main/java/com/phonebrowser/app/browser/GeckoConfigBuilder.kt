@@ -11,7 +11,6 @@ import com.phonebrowser.app.data.model.WebGpuMode
 import com.phonebrowser.app.data.model.WebRtcMode
 import java.io.File
 import java.util.Locale
-import java.util.Random
 
 /**
  * Builds BOTH:
@@ -28,44 +27,77 @@ object GeckoConfigBuilder {
         "Noto Color Emoji"
     )
 
-    // Real AOSP fonts (zero OEM brand fonts such as MiSans / SamsungOne / HarmonyOS Sans)
-    private val optionalAospFonts = listOf(
-        "Droid Sans",
-        "Roboto Condensed",
-        "Noto Sans",
-        "Cutive Mono",
-        "Coming Soon",
-        "Dancing Script",
-        "Carrois Gothic SC",
-        "Noto Sans Devanagari",
-        "Noto Sans Arabic",
-        "Noto Sans Hebrew",
-        "Noto Sans Thai",
-        "Noto Sans Symbols",
-        "Noto Sans Symbols2",
-        "Noto Sans Canadian Aboriginal",
-        "Noto Sans Gunjala Gondi",
-        "Noto Sans Masaram Gondi",
-        "Noto Serif Yezidi"
-    )
+    // Official GeckoView 153 Android defaults (verified in omni.ja arm64-v8a/greprefs.js):
+    // keeping standard AOSP families & default sizes (16 / 12 / 0) avoids Rare Device /
+    // fontPreferences & getComputedStyle(html).fontSize anomalies while layout.css.font-visibility=1
+    // + sans-serif="Roboto" continues blocking OEM fonts (MiSans / MI Lan Pro VF) with zero tofu.
+    private const val DEFAULT_AOSP_SERIF_FAMILY = "Noto Serif"
+    private const val DEFAULT_AOSP_MONO_FAMILY = "Droid Sans Mono"
+    private const val DEFAULT_FONT_VARIABLE_SIZE_PX = 16
+    private const val DEFAULT_FONT_MONOSPACE_SIZE_PX = 12
+    private const val DEFAULT_FONT_MINIMUM_SIZE_PX = 0
+    private val fontLangGroups = listOf("x-western", "x-unicode")
 
-    // Realistic mainstream Android mobile DPR buckets (produce 360-432px CSS viewports on 1080px displays)
-    private val realisticMobileDprBuckets = listOf(
-        "2.5",
-        "2.625",
-        "2.75",
-        "2.8125",
-        "3.0"
-    )
+    internal const val ACTIVE_LOCALES_FILE = "active_locales.txt"
 
-    // Realistic Android temporary storage pool limits in KiB (per-origin quota = pool / 5 -> 4 GiB .. 12 GiB)
-    private val realisticStorageQuotaKiB = listOf(
-        20_971_520,
-        31_457_280,
-        41_943_040,
-        52_428_800,
-        62_914_560
-    )
+    // Mainstream Android smartphone CSS viewport width bounds: live Fingerprint.com verification
+    // on 1080x2400 confirmed 360x800 (3.0), 378x840 (2.8571), and 396x880 (2.7273) all pass with
+    // Rare Device = Not detected, whereas 414x920 (2.6087) and 486x1080 (2.2222) trigger Rare Device.
+    internal const val DEFAULT_PHYSICAL_WIDTH_PX = 1080
+    internal const val MIN_REALISTIC_VIEWPORT_WIDTH_PX = 360
+    internal const val MAX_REALISTIC_VIEWPORT_WIDTH_PX = 410
+
+    private fun formatDprForApd(apd: Int): String {
+        if (60 % apd == 0) return "${60 / apd}.0"
+        return String.format(Locale.ROOT, "%.4f", 60.0 / apd).trimEnd('0').trimEnd('.')
+    }
+
+    /**
+     * Computes exact integer app-units-per-device-pixel (`apd`, DPR = `60.0 / apd`) buckets for the
+     * host device's physical portrait width so every resulting CSS viewport stays strictly inside
+     * the empirically verified non-rare Android phone range (`360..410 CSS px`) with zero Gecko
+     * quantization drift.
+     *
+     * On a `1080px` screen this yields 3 verified mainstream Android buckets:
+     * `3.0` (`360px`), `2.8571` (`378px`), `2.7273` (`396px`).
+     */
+    internal fun deriveRealisticMobileDprBuckets(
+        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX
+    ): List<String> {
+        val effectiveWidth = if (physicalWidthPx > 0) physicalWidthPx else DEFAULT_PHYSICAL_WIDTH_PX
+        val buckets = mutableListOf<String>()
+        for (apd in 10..60) {
+            val dpr = 60.0 / apd
+            if (dpr !in 1.5..4.5) continue
+            val cssWidth = Math.round(effectiveWidth * apd / 60.0).toInt()
+            if (cssWidth in MIN_REALISTIC_VIEWPORT_WIDTH_PX..MAX_REALISTIC_VIEWPORT_WIDTH_PX) {
+                buckets.add(formatDprForApd(apd))
+            }
+        }
+        return buckets
+    }
+
+    internal val realisticMobileDprBuckets: List<String> =
+        deriveRealisticMobileDprBuckets(DEFAULT_PHYSICAL_WIDTH_PX)
+
+    // Gecko caps per-origin quota at min(fixedLimit * 1024 / 5, 10 GiB).
+    // Sampling continuously in 15_000_000..52_400_000 KiB (~2.86..9.99 GiB per-origin) avoids
+    // hitting the 10 GiB ceiling and yields realistic non-round storage quotas per profile.
+    internal const val STORAGE_QUOTA_MIN_KIB = 15_000_000
+    internal const val STORAGE_QUOTA_MAX_KIB = 52_400_000
+
+    private val fallbackHardwareConcurrencyChoices = listOf(4, 6, 8)
+
+    private fun mixSeed(seed: Long, salt: Long): Long {
+        var z = seed + salt + -7046029254386353131L // SplitMix64 golden ratio increment
+        z = (z xor (z ushr 30)) * -4658895280553007687L
+        z = (z xor (z ushr 27)) * -7723592293110705685L
+        return z xor (z ushr 31)
+    }
+
+    private fun seedIndex(seed: Long, salt: Long, size: Int): Int {
+        return ((mixSeed(seed, salt) ushr 1) % size.toLong()).toInt()
+    }
 
     // Exact locales bundled in GeckoView 153 omni.ja (res/multilocale.txt)
     private val geckoBundledLocales: Map<String, String> = listOf(
@@ -80,10 +112,8 @@ object GeckoConfigBuilder {
     ).associateBy { it.lowercase(Locale.ROOT) }
 
     /**
-     * Resolves a BCP-47 tag (e.g. "tr-TR", "de-DE", "en-US") to the exact locale tag GeckoView 153
-     * actually resolves in SpiderMonkey Intl when `intl.regional_prefs.use_os_locales = false`.
-     * Aligning `navigator.language` / `Accept-Language` with this canonical locale eliminates
-     * cross-API locale mismatches (e.g. `navigator.language = "tr-TR"` vs `Intl = "tr"`).
+     * Resolves a BCP-47 tag (e.g. "tr-TR", "de-DE", "en-US") to the bundled canonical locale in
+     * GeckoView 153's `multilocale.txt` for `intl.locale.requested` (e.g. `"tr"` for `"tr-TR"`).
      */
     fun resolveGeckoCanonicalLocale(rawTag: String): String {
         val clean = rawTag.trim().replace('_', '-')
@@ -106,21 +136,38 @@ object GeckoConfigBuilder {
     }
 
     /**
-     * Aligns an ordered language list so the primary tag matches GeckoView's bundled Intl locale
-     * (preventing navigator.language vs Intl.DateTimeFormat().resolvedOptions().locale mismatch).
+     * Normalizes and orders a profile's language list while preserving the full regional BCP-47
+     * primary tag (e.g. `"tr-TR"`, `"de-DE"`, `"en-US"`) just like authentic Firefox for Android
+     * (Fenix). Paired with [resolveGeckoCanonicalLocale] in `intl.locale.requested`,
+     * `intl.regional_prefs.use_os_locales = false`, and process `LocaleList.setDefault(...)` before
+     * `GeckoRuntime.create()`, `navigator.language`, `Accept-Language`, and SpiderMonkey `Intl` all
+     * resolve identically to `"tr-TR"` without host-locale leaks.
      */
     fun alignLanguagesToGeckoLocales(rawLanguages: List<String>, displayLocale: String = ""): List<String> {
-        val primarySeed = displayLocale.ifBlank { rawLanguages.firstOrNull().orEmpty() }.ifBlank { "en-US" }
-        val canonicalPrimary = resolveGeckoCanonicalLocale(primarySeed)
-        val out = mutableListOf(canonicalPrimary)
-        val seen = HashSet<String>().apply { add(canonicalPrimary.lowercase(Locale.ROOT)) }
-        for (raw in rawLanguages) {
-            val clean = raw.trim()
-            if (clean.isEmpty()) continue
-            val lower = clean.lowercase(Locale.ROOT)
-            if (seen.add(lower)) {
-                out.add(clean)
+        fun cleanTag(raw: String): String = raw.trim().replace('_', '-')
+        val rawCleaned = rawLanguages.map(::cleanTag).filter { it.isNotEmpty() }
+        val primarySeed = cleanTag(displayLocale)
+            .ifBlank { rawCleaned.firstOrNull().orEmpty() }
+            .ifBlank { "en-US" }
+
+        val out = mutableListOf<String>()
+        val seen = HashSet<String>()
+        fun addUnique(tag: String) {
+            if (tag.isNotEmpty() && seen.add(tag.lowercase(Locale.ROOT))) {
+                out.add(tag)
             }
+        }
+
+        addUnique(primarySeed)
+        val baseLang = primarySeed.substringBefore('-')
+        if (baseLang.isNotEmpty() &&
+            !baseLang.equals(primarySeed, ignoreCase = true) &&
+            rawCleaned.none { it.equals(baseLang, ignoreCase = true) }
+        ) {
+            addUnique(baseLang)
+        }
+        for (tag in rawCleaned) {
+            addUnique(tag)
         }
         return out
     }
@@ -135,122 +182,85 @@ object GeckoConfigBuilder {
         return ua.removePrefix("Mozilla/").ifBlank { "5.0 (Android 10)" }
     }
 
-    internal fun buildFppOverrides(fp: FingerprintConfig): String? {
-        val targets = mutableListOf<String>()
-        if (fp.canvasMode == SpoofMode.NOISE) {
-            targets.add("+CanvasRandomization")
-        }
-        if (fp.webglImageMode == SpoofMode.NOISE) {
-            targets.add("+WebGLRandomization")
-        }
-        if (targets.isEmpty()) return null
-        // Per-seed deterministic toggles of native Gecko C++ FPP targets so profiles on the same
-        // physical device produce genuinely distinct Math, WebGL capability, Audio, and Touch profiles
-        // with zero JS hooks.
-        if (((fp.seed ushr 3) and 1L) == 1L) {
-            targets.add("+JSMathFdlibm")
-        }
-        if (fp.webglImageMode == SpoofMode.NOISE && ((fp.seed ushr 5) and 1L) == 1L) {
-            targets.add("+WebGLRenderCapability")
-        }
-        if (fp.audioMode == SpoofMode.NOISE && ((fp.seed ushr 9) and 1L) == 1L) {
-            targets.add("+AudioContext")
-            targets.add("+AudioSampleRate")
-        }
-        if (((fp.seed ushr 13) and 1L) == 1L) {
-            targets.add("+MaxTouchPointsCollapse")
-        }
-        return (listOf("-AllTargets") + targets).joinToString(",")
-    }
+    /**
+     * Stock GeckoView 153's FPP (`nsRFPService::GetBrowsingSessionKey`) stores session keys only in
+     * RAM (fresh UUID per `:browser0` restart), injects 13% rgba pixel noise flagged red by CreepJS,
+     * and (with `+WebGLRenderCapability`) contradicts genuine Adreno limits. Keep stock FPP off so
+     * Canvas & WebGL hashes stay 100% restart-stable with zero CreepJS noise red flags.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    internal fun buildFppOverrides(fp: FingerprintConfig): String? = null
 
     internal data class FontMetricsProfile(
         val serifFamily: String,
         val monospaceFamily: String,
         val variableSizePx: Int,
-        val fixedSizePx: Int
+        val monospaceSizePx: Int,
+        val minimumSizePx: Int
     )
 
+    @Suppress("UNUSED_PARAMETER")
     internal fun deriveFontMetricsProfile(fp: FingerprintConfig): FontMetricsProfile {
-        val serifChoices = listOf("Noto Serif", "Droid Sans")
-        val monoChoices = listOf("Droid Sans Mono", "Cutive Mono")
-        val varSizes = listOf(15, 16, 17)
-        val fixedSizes = listOf(12, 13, 14)
-        val sIdx = ((fp.seed ushr 21) and 0x7FFFFFFFL).toInt() % serifChoices.size
-        val mIdx = ((fp.seed ushr 23) and 0x7FFFFFFFL).toInt() % monoChoices.size
-        val vIdx = ((fp.seed ushr 25) and 0x7FFFFFFFL).toInt() % varSizes.size
-        val fIdx = ((fp.seed ushr 27) and 0x7FFFFFFFL).toInt() % fixedSizes.size
         return FontMetricsProfile(
-            serifFamily = serifChoices[sIdx],
-            monospaceFamily = monoChoices[mIdx],
-            variableSizePx = varSizes[vIdx],
-            fixedSizePx = fixedSizes[fIdx]
+            serifFamily = DEFAULT_AOSP_SERIF_FAMILY,
+            monospaceFamily = DEFAULT_AOSP_MONO_FAMILY,
+            variableSizePx = DEFAULT_FONT_VARIABLE_SIZE_PX,
+            monospaceSizePx = DEFAULT_FONT_MONOSPACE_SIZE_PX,
+            minimumSizePx = DEFAULT_FONT_MINIMUM_SIZE_PX
         )
     }
 
-    internal fun buildFontWhitelist(fp: FingerprintConfig, primaryLocale: String?): String {
-        val localeLower = primaryLocale.orEmpty().trim().lowercase(Locale.ROOT)
-        val localeFonts = buildList {
-            when {
-                localeLower.startsWith("zh-tw") || localeLower.startsWith("zh-hk") -> add("Noto Sans CJK TC")
-                localeLower.startsWith("zh") -> add("Noto Sans CJK SC")
-                localeLower.startsWith("ja") -> add("Noto Sans CJK JP")
-                localeLower.startsWith("ko") -> add("Noto Sans CJK KR")
-            }
-        }
-        val metrics = deriveFontMetricsProfile(fp)
-        val selected = LinkedHashSet<String>()
-        selected.addAll(coreAospFonts)
-        selected.add(metrics.serifFamily)
-        selected.add(metrics.monospaceFamily)
-        selected.addAll(localeFonts)
-
-        val rng = Random(fp.seed xor 0x464F4E54_53454544L)
-        val chosenOptional = mutableListOf<String>()
-        for (font in optionalAospFonts) {
-            if (rng.nextBoolean()) {
-                chosenOptional.add(font)
-            }
-        }
-        // Guarantee a realistic non-trivial subset (at least 4 optional AOSP fonts)
-        if (chosenOptional.size < 4) {
-            val remaining = optionalAospFonts.filterNot { it in chosenOptional }
-            val shuffled = remaining.toMutableList()
-            for (i in shuffled.lastIndex downTo 1) {
-                val j = rng.nextInt(i + 1)
-                val tmp = shuffled[i]
-                shuffled[i] = shuffled[j]
-                shuffled[j] = tmp
-            }
-            for (font in shuffled) {
-                chosenOptional.add(font)
-                if (chosenOptional.size >= 4) break
-            }
-        }
-        selected.addAll(chosenOptional)
-        return selected.joinToString(",")
-    }
-
-    internal fun deriveDevPixelsPerPx(fp: FingerprintConfig): String {
+    internal fun deriveDevPixelsPerPx(
+        fp: FingerprintConfig,
+        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX
+    ): String {
         if (!fp.followDeviceScreen && fp.devicePixelRatio in 1.0..5.0) {
             return fp.devicePixelRatio.toString()
         }
-        val idx = ((fp.seed ushr 11) and 0x7FFFFFFFL).toInt() % realisticMobileDprBuckets.size
-        return realisticMobileDprBuckets[idx]
+        val buckets = deriveRealisticMobileDprBuckets(physicalWidthPx)
+        if (buckets.isEmpty()) return "-1.0"
+        return buckets[seedIndex(fp.seed, 0x201L, buckets.size)]
     }
 
     internal fun deriveAudioSampleRate(fp: FingerprintConfig): Int {
         if (fp.audioMode != SpoofMode.NOISE) return 0
-        return if (((fp.seed ushr 7) and 1L) == 0L) 44100 else 48000
+        return if (seedIndex(fp.seed, 0x301L, 2) == 0) 44100 else 48000
     }
 
     internal fun deriveStorageQuotaFixedLimitKb(seed: Long): Int {
-        val idx = ((seed ushr 17) and 0x7FFFFFFFL).toInt() % realisticStorageQuotaKiB.size
-        return realisticStorageQuotaKiB[idx]
+        val span = (STORAGE_QUOTA_MAX_KIB - STORAGE_QUOTA_MIN_KIB + 1).toLong()
+        var kib = STORAGE_QUOTA_MIN_KIB + ((mixSeed(seed, 0x401L) ushr 1) % span).toInt()
+        if (kib % 1024 == 0) {
+            kib = if (kib + 37 <= STORAGE_QUOTA_MAX_KIB) kib + 37 else kib - 37
+        }
+        return kib
     }
+
+    internal fun deriveHardwareConcurrency(fp: FingerprintConfig): Int {
+        return if (fp.hardwareConcurrency in 1..64) {
+            fp.hardwareConcurrency
+        } else {
+            fallbackHardwareConcurrencyChoices[seedIndex(fp.seed, 0x501L, fallbackHardwareConcurrencyChoices.size)]
+        }
+    }
+
+    internal fun deriveWebGlMsaaSamples(fp: FingerprintConfig): Int {
+        return if (fp.webglImageMode == SpoofMode.NOISE && fp.webglMetadataMode != WebGlMetaMode.DISABLED) {
+            if (seedIndex(fp.seed, 0x601L, 2) == 0) 2 else 4
+        } else {
+            4
+        }
+    }
+
+    // Authentic Android Firefox defaults to prefers-reduced-motion: no-preference (0).
+    // Explicitly emitting 0 also clears stale `1` values persisted in older profiles' prefs.js.
+    @Suppress("UNUSED_PARAMETER")
+    internal fun derivePrefersReducedMotion(seed: Long): Int = 0
 
     private fun collectPrefs(
         profile: BrowserProfile,
-        payload: RuntimePayloadForExtension
+        payload: RuntimePayloadForExtension,
+        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX
     ): LinkedHashMap<String, Any> {
         val fp = profile.fingerprint
         val binding = profile.proxyBinding
@@ -283,65 +293,82 @@ object GeckoConfigBuilder {
         prefs["network.prefetch-next"] = false
         prefs["network.trr.mode"] = 5
 
-        // 1b. Native C++ GeckoView 153 Fingerprinting Protection (FPP) for Canvas & WebGL
-        // Runs 100% in C++ across Main Thread, iframes, OffscreenCanvas, and all 4 Worker types
-        // (URL / Blob / Shared / ServiceWorker) with zero JS hook footprint.
+        // 1b. Disable stock GeckoView ephemeral RAM-key FPP randomization (explicitly written so
+        // stale prefs.js entries from older launches are always cleared)
         val fppOverrides = buildFppOverrides(fp)
         if (fppOverrides != null) {
             prefs["privacy.fingerprintingProtection"] = true
             prefs["privacy.fingerprintingProtection.pbmode"] = true
             prefs["privacy.fingerprintingProtection.overrides"] = fppOverrides
-            prefs["privacy.fingerprintingProtection.remoteOverrides.enabled"] = false
-            prefs["privacy.resistFingerprinting.randomization.canvas.use_siphash"] = true
-            prefs["privacy.resistFingerprinting.randomization.daily_reset.enabled"] = false
-            prefs["privacy.resistFingerprinting.randomization.daily_reset.private.enabled"] = false
         } else {
             prefs["privacy.fingerprintingProtection"] = false
             prefs["privacy.fingerprintingProtection.pbmode"] = false
             prefs["privacy.fingerprintingProtection.overrides"] = ""
         }
+        prefs["privacy.fingerprintingProtection.remoteOverrides.enabled"] = false
         prefs["privacy.resistFingerprinting"] = false
         prefs["privacy.trackingprotection.fingerprinting.enabled"] = false
         prefs["privacy.trackingprotection.enabled"] = false
 
-        // 1c. Native C++ OS Font Whitelist + Per-Profile Generic Font Metrics
-        // font.system.whitelist filters out OEM brand fonts (e.g. MiSans VF) at the gfxPlatformFontList
-        // layer while layout.css.font-visibility=3 lets CSS @font-face local() load our whitelisted AOSP fonts.
+        // 1c. Native C++ OS Font Visibility (Base=1) + Per-Profile Generic Font Metrics
+        // Keep font.system.whitelist="" in NOISE mode so gfxUserFontSet.cpp enables src: local()
+        // (restoring CreepJS 7/51) while layout.css.font-visibility=1 blocks all OEM fonts (MiSans,
+        // MI Lan Pro VF) at User=3 and retains all 170+ Base AOSP/Noto scripts (zero tofu!).
         when (fp.fontsMode) {
             SpoofMode.NOISE -> {
                 val metrics = deriveFontMetricsProfile(fp)
-                prefs["font.system.whitelist"] = buildFontWhitelist(fp, primaryLocale)
-                prefs["layout.css.font-visibility"] = 3
-                prefs["layout.css.font-visibility.standard"] = 3
-                prefs["layout.css.font-visibility.private"] = 3
-                prefs["layout.css.font-visibility.trackingprotection"] = 3
-                prefs["font.name.serif.x-western"] = metrics.serifFamily
-                prefs["font.name.monospace.x-western"] = metrics.monospaceFamily
-                prefs["font.size.variable.x-western"] = metrics.variableSizePx
-                prefs["font.size.fixed.x-western"] = metrics.fixedSizePx
+                prefs["font.system.whitelist"] = ""
+                prefs["layout.css.font-visibility"] = 1
+                // Belt-and-suspenders against MIUI miui_fonts.xml (lang=zh -> MiSansL3.otf)
+                prefs["font.name.sans-serif.zh-CN"] = "Roboto"
+                for (langGroup in fontLangGroups) {
+                    // Always force sans-serif to Roboto so MIUI's miui_fonts.xml cannot alias to MI Lan Pro VF
+                    prefs["font.name.sans-serif.$langGroup"] = "Roboto"
+                    prefs["font.name.serif.$langGroup"] = metrics.serifFamily
+                    prefs["font.name.monospace.$langGroup"] = metrics.monospaceFamily
+                    prefs["font.size.variable.$langGroup"] = metrics.variableSizePx
+                    prefs["font.size.monospace.$langGroup"] = metrics.monospaceSizePx
+                    prefs["font.minimum-size.$langGroup"] = metrics.minimumSizePx
+                }
             }
             SpoofMode.BLOCK -> {
                 val customList = fp.allowedFonts
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
                     .ifEmpty { coreAospFonts }
+                val hasRoboto = customList.any { it.equals("Roboto", ignoreCase = true) }
                 prefs["font.system.whitelist"] = customList.joinToString(",")
-                prefs["layout.css.font-visibility"] = 3
-                prefs["layout.css.font-visibility.standard"] = 3
-                prefs["layout.css.font-visibility.private"] = 3
-                prefs["layout.css.font-visibility.trackingprotection"] = 3
+                prefs["layout.css.font-visibility"] = 1
+                prefs["font.name.sans-serif.zh-CN"] = if (hasRoboto) "Roboto" else ""
+                for (langGroup in fontLangGroups) {
+                    prefs["font.name.sans-serif.$langGroup"] = if (hasRoboto) "Roboto" else ""
+                    prefs["font.name.serif.$langGroup"] = ""
+                    prefs["font.name.monospace.$langGroup"] = ""
+                    prefs["font.size.variable.$langGroup"] = 16
+                    prefs["font.size.monospace.$langGroup"] = 12
+                    prefs["font.minimum-size.$langGroup"] = 0
+                }
             }
             SpoofMode.REAL -> {
                 prefs["font.system.whitelist"] = ""
                 prefs["layout.css.font-visibility"] = 3
-                prefs["layout.css.font-visibility.standard"] = 3
+                prefs["font.name.sans-serif.zh-CN"] = ""
+                for (langGroup in fontLangGroups) {
+                    prefs["font.name.sans-serif.$langGroup"] = ""
+                    prefs["font.name.serif.$langGroup"] = ""
+                    prefs["font.name.monospace.$langGroup"] = ""
+                    prefs["font.size.variable.$langGroup"] = 16
+                    prefs["font.size.monospace.$langGroup"] = 12
+                    prefs["font.minimum-size.$langGroup"] = 0
+                }
             }
         }
 
-        // 1d. Native C++ Screen / DPR, Audio Sample Rate & Storage Quota Differentiation
-        prefs["layout.css.devPixelsPerPx"] = deriveDevPixelsPerPx(fp)
+        // 1d. Native C++ Screen / DPR, Audio Sample Rate, Storage Quota & Reduced Motion
+        prefs["layout.css.devPixelsPerPx"] = deriveDevPixelsPerPx(fp, physicalWidthPx)
         prefs["media.cubeb.force_sample_rate"] = deriveAudioSampleRate(fp)
         prefs["dom.quotaManager.temporaryStorage.fixedLimit"] = deriveStorageQuotaFixedLimitKb(fp.seed)
+        prefs["ui.prefersReducedMotion"] = derivePrefersReducedMotion(fp.seed)
 
         // 2. Identity & Locale at engine C++ layer (always active, including in zeroJsHookMode)
         // Aligns userAgent, appVersion, platform, and oscpu across HTTP headers, window, iframes, and all Workers.
@@ -359,11 +386,11 @@ object GeckoConfigBuilder {
             prefs["intl.accept_languages"] = acceptLang
         }
         if (primaryLocale != null) {
-            prefs["intl.locale.requested"] = primaryLocale
-            // Always keep use_os_locales = false on Android: Gecko's OSPreferences reads the host
-            // device's immutable system Configuration (e.g. zh-Hans-CN), bypassing JVM Locale.setDefault.
-            // Because primaryLocale & acceptLang are aligned to GeckoView's bundled multilocale.txt,
-            // navigator.language and Intl.* resolvedOptions().locale match 100% with zero host leak.
+            prefs["intl.locale.requested"] = resolveGeckoCanonicalLocale(primaryLocale)
+            // Keep use_os_locales = false; BrowserActivity sets process LocaleList.setDefault()
+            // before GeckoRuntime.create(), so Gecko's LocaleService matches OSPreferences against
+            // the bundled appLocale (e.g. LanguagesMatch("tr", "tr-TR") == true -> Intl = "tr-TR"),
+            // matching official Android Firefox (Fenix) with zero host-locale leakage.
             prefs["intl.regional_prefs.use_os_locales"] = false
         }
         prefs["privacy.donottrackheader.enabled"] = fp.doNotTrack
@@ -418,9 +445,11 @@ object GeckoConfigBuilder {
                 prefs["geo.prompt.testing.allow"] = false
             }
             GeoSpoofMode.FOLLOW_IP, GeoSpoofMode.CUSTOM -> {
-                val geoJson = """{"location":{"lat":${payload.effectiveGeoLat},"lng":${payload.effectiveGeoLng}},"accuracy":${payload.effectiveGeoAccuracy}}"""
+                // Percent-encode JSON quotes (%22) so GeckoView's $MOZ_DEFAULT_PREFS serializer
+                // never emits unescaped quotes inside pref("geo.provider.network.url", "...").
+                val geoJsonEncoded = "{%22location%22:{%22lat%22:${payload.effectiveGeoLat},%22lng%22:${payload.effectiveGeoLng}},%22accuracy%22:${payload.effectiveGeoAccuracy}}"
                 prefs["geo.enabled"] = true
-                prefs["geo.provider.network.url"] = "data:application/json,$geoJson"
+                prefs["geo.provider.network.url"] = "data:application/json,$geoJsonEncoded"
                 // Never enable geo.prompt.testing=true (causes Permissions.query('geolocation') to return 'granted'
                 // on brand-new origins); BrowserActivity's PermissionDelegate handles real prompt UI.
                 prefs["geo.prompt.testing"] = false
@@ -448,19 +477,10 @@ object GeckoConfigBuilder {
         }
         // Vary WebGL MSAA samples deterministically per profile seed when WebGL image noise is enabled
         // so WebGL shader/antialiasing rendering differs at the C++ engine layer without JS hooks.
-        if (fp.webglImageMode == SpoofMode.NOISE && fp.webglMetadataMode != WebGlMetaMode.DISABLED) {
-            val msaaChoices = listOf(2, 4)
-            val msaaIdx = ((fp.seed ushr 19) and 0x7FFFFFFFL).toInt() % msaaChoices.size
-            prefs["webgl.msaa-samples"] = msaaChoices[msaaIdx]
-            prefs["webgl.default-antialias"] = true
-        } else {
-            prefs["webgl.msaa-samples"] = 4
-            prefs["webgl.default-antialias"] = true
-        }
+        prefs["webgl.msaa-samples"] = deriveWebGlMsaaSamples(fp)
+        prefs["webgl.default-antialias"] = true
 
-        if (fp.hardwareConcurrency in 1..64) {
-            prefs["dom.maxHardwareConcurrency"] = fp.hardwareConcurrency
-        }
+        prefs["dom.maxHardwareConcurrency"] = deriveHardwareConcurrency(fp)
         // Standard Android Firefox has dom.battery.enabled = false (navigator.getBattery === undefined).
         // Never expose Battery API on Firefox UA so anti-bot detectors cannot flag a non-standard Firefox build.
         prefs["dom.battery.enabled"] = !isFirefoxUa && fp.batterySpoofEnabled
@@ -483,6 +503,7 @@ object GeckoConfigBuilder {
         }
         prefs["permissions.default.image"] = if (winPrefs.imageBlockMode == ImageBlockMode.BLOCK_ALL) 2 else 1
         prefs["signon.rememberSignons"] = !winPrefs.forbidSavePassword
+        prefs["signon.autofillForms"] = !winPrefs.forbidSavePassword
         prefs["places.history.enabled"] = winPrefs.saveHistory
 
         return prefs
@@ -491,9 +512,10 @@ object GeckoConfigBuilder {
     fun buildYaml(
         profile: BrowserProfile,
         payload: RuntimePayloadForExtension,
-        profileDir: File
+        profileDir: File,
+        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX
     ): String {
-        val prefs = collectPrefs(profile, payload)
+        val prefs = collectPrefs(profile, payload, physicalWidthPx)
         val sb = StringBuilder()
         sb.appendLine("# Auto-generated per-profile GeckoView engine config")
         sb.appendLine("env:")
@@ -516,9 +538,10 @@ object GeckoConfigBuilder {
 
     fun buildUserJs(
         profile: BrowserProfile,
-        payload: RuntimePayloadForExtension
+        payload: RuntimePayloadForExtension,
+        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX
     ): String {
-        val prefs = collectPrefs(profile, payload)
+        val prefs = collectPrefs(profile, payload, physicalWidthPx)
         val sb = StringBuilder()
         sb.appendLine("// Auto-generated per-profile Gecko user.js (overrides stale prefs.js)")
         for ((k, v) in prefs) {
@@ -531,20 +554,46 @@ object GeckoConfigBuilder {
         return sb.toString()
     }
 
+    fun writeActiveLocalesFile(filesDir: File, locales: List<String>) {
+        val cleaned = locales.map { it.trim().replace('_', '-') }.filter { it.isNotEmpty() }
+        if (cleaned.isEmpty()) return
+        val dir = File(filesDir, "gecko_configs")
+        if (!dir.exists()) dir.mkdirs()
+        File(dir, ACTIVE_LOCALES_FILE).writeText(cleaned.joinToString(","), Charsets.UTF_8)
+    }
+
+    fun readActiveLocalesFile(filesDir: File): List<String> {
+        val file = File(File(filesDir, "gecko_configs"), ACTIVE_LOCALES_FILE)
+        if (!file.isFile) return emptyList()
+        return file.readText(Charsets.UTF_8)
+            .split(',')
+            .map { it.trim().replace('_', '-') }
+            .filter { it.isNotEmpty() }
+    }
+
     fun writeConfigFile(
         filesDir: File,
         profile: BrowserProfile,
         payload: RuntimePayloadForExtension,
-        profileDir: File
+        profileDir: File,
+        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX
     ): File {
         if (!profileDir.exists()) profileDir.mkdirs()
         // Write user.js inside the isolated Gecko profile directory
-        File(profileDir, "user.js").writeText(buildUserJs(profile, payload), Charsets.UTF_8)
+        File(profileDir, "user.js").writeText(buildUserJs(profile, payload, physicalWidthPx), Charsets.UTF_8)
 
         val dir = File(filesDir, "gecko_configs")
         if (!dir.exists()) dir.mkdirs()
+        // Persist active profile locales before :browser0 and its :tab_* content child processes boot,
+        // so PhoneBrowserApp.onCreate() applies LocaleList.setDefault() in every Gecko child process.
+        val orderedLocales = alignLanguagesToGeckoLocales(
+            payload.effectiveLanguages,
+            payload.effectiveDisplayLanguage
+        )
+        writeActiveLocalesFile(filesDir, orderedLocales)
+
         val file = File(dir, "${profile.id}.yaml")
-        file.writeText(buildYaml(profile, payload, profileDir), Charsets.UTF_8)
+        file.writeText(buildYaml(profile, payload, profileDir, physicalWidthPx), Charsets.UTF_8)
         return file
     }
 

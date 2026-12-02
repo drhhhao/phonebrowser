@@ -17,6 +17,7 @@ import android.os.Looper
 import android.os.Process
 import android.system.Os
 import android.util.Log
+import android.view.View
 import android.widget.Toast
 import java.util.Locale
 import androidx.activity.ComponentActivity
@@ -43,6 +44,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,16 +75,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBackIos
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Cookie
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -130,12 +137,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.phonebrowser.app.data.model.BookmarkItem
+import com.phonebrowser.app.data.model.BrowserHistoryEntry
 import com.phonebrowser.app.data.model.DeviceTemplates
 import com.phonebrowser.app.data.model.GeoSpoofMode
 import com.phonebrowser.app.data.model.RuntimePayloadForExtension
+import com.phonebrowser.app.data.model.SavedLoginEntry
+import com.phonebrowser.app.data.model.SavedTabRecord
 import com.phonebrowser.app.data.model.SearchEngine
+import com.phonebrowser.app.data.storage.ProfileBrowserDataStore
 import com.phonebrowser.app.proxy.ControlStatusResponse
 import com.phonebrowser.app.ui.components.AtelierMotion
+import com.phonebrowser.app.ui.components.BookmarkManagerSheet
+import com.phonebrowser.app.ui.components.BrowserHistorySheet
+import com.phonebrowser.app.ui.components.BrowserPasswordsSheet
 import com.phonebrowser.app.ui.components.CompactTextField
 import com.phonebrowser.app.ui.components.CountryFlagBadge
 import com.phonebrowser.app.ui.components.CrosshairFrame
@@ -175,12 +190,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.Autocomplete
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
@@ -191,7 +209,9 @@ import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebRequestError
 import java.net.URLEncoder
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 data class BrowserTabItem(
@@ -203,7 +223,9 @@ data class BrowserTabItem(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val progress: Int = 0,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val sessionStateJson: String = "",
+    val isPendingLazyRestore: Boolean = false
 )
 
 private data class StartPageBookmark(
@@ -218,6 +240,24 @@ private data class PendingPermissionPrompt(
     val title: String,
     val message: String,
     val result: GeckoResult<Int>
+)
+
+private data class PendingExternalAppPrompt(
+    val request: ExternalAppLaunchRequest,
+    val session: GeckoSession
+)
+
+private data class PendingLoginSavePrompt(
+    val request: GeckoSession.PromptDelegate.AutocompleteRequest<Autocomplete.LoginSaveOption>,
+    val option: Autocomplete.LoginSaveOption,
+    val result: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>
+)
+
+private data class PendingLoginSelectPrompt(
+    val tabId: String,
+    val originKey: String,
+    val request: GeckoSession.PromptDelegate.AutocompleteRequest<Autocomplete.LoginSelectOption>,
+    val result: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>
 )
 
 open class BrowserActivity : ComponentActivity() {
@@ -241,11 +281,24 @@ open class BrowserActivity : ComponentActivity() {
     private var proxyModeLabel: String = "直连"
     private var initialSavedCookies: String = ""
     private var initialStartUrl: String = "https://browserleaks.com/ip"
+    private var launchOverrideUrl: String = ""
     private var initialExtraUrls: List<String> = emptyList()
     private var activeSearchEngine: SearchEngine = SearchEngine.GOOGLE
     private var showWindowNameInBar: Boolean = true
+    private var profileDirPath: String = ""
+    private var accountLoginUrl: String = ""
+    private var accountUsername: String = ""
+    private var accountPassword: String = ""
+    private var accountTotpSecret: String = ""
+    private lateinit var dataStore: ProfileBrowserDataStore
+    private lateinit var cookieSyncCoordinator: BrowserCookieSyncCoordinator
 
     private val tabs = mutableStateListOf<BrowserTabItem>()
+    private val historyEntries = mutableStateListOf<BrowserHistoryEntry>()
+    private val visitedUrlSet = HashSet<String>()
+    private val profileBookmarks = mutableStateListOf<BookmarkItem>()
+    private val globalBookmarks = mutableStateListOf<BookmarkItem>()
+    private val savedLogins = mutableStateListOf<SavedLoginEntry>()
     private var activeTabIndex by mutableIntStateOf(0)
     private var currentPayload by mutableStateOf<RuntimePayloadForExtension?>(null)
     private var liveStatus by mutableStateOf<ControlStatusResponse?>(null)
@@ -254,17 +307,36 @@ open class BrowserActivity : ComponentActivity() {
     private var extensionApplied by mutableStateOf(false)
     private var extensionInitFailed by mutableStateOf(false)
     private var extensionInitError by mutableStateOf<String?>(null)
+    private var isShuttingDownOverlay by mutableStateOf(false)
     private var cookieDialogText by mutableStateOf("")
     private var cookieStatusMsg by mutableStateOf<String?>(null)
     private var pendingPermissionPrompt by mutableStateOf<PendingPermissionPrompt?>(null)
+    private var pendingExternalAppPrompt by mutableStateOf<PendingExternalAppPrompt?>(null)
+    private var pendingLoginSavePrompt by mutableStateOf<PendingLoginSavePrompt?>(null)
+    private var pendingLoginSelectPrompt by mutableStateOf<PendingLoginSelectPrompt?>(null)
+    private val dismissedLoginSelectKeys = HashSet<String>()
     private var isBottomBarCollapsed by mutableStateOf(false)
     private var lastScrollY: Int = 0
     private var pendingStartUrlLoaded = false
+    private var initialTabsReady = false
     private var pendingNavigationUrl: String? = null
     private var shuttingDown = false
+    private val exitFinalized = AtomicBoolean(false)
+    private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var extensionGuardRunnable: Runnable? = null
     private var extensionRetryRunnable: Runnable? = null
+    private var persistTabsRunnable: Runnable? = null
+    private var shutdownFallbackRunnable: Runnable? = null
+    private var pendingExitCookieSyncRequestId: String? = null
+    private var pendingExitCookieSyncCallback: ((String?) -> Unit)? = null
+    private var exitCookieSyncTimeoutRunnable: Runnable? = null
+    private var startupCookieImportFallbackRunnable: Runnable? = null
+
+    private val keepTabsOnClose: Boolean get() = currentPayload?.preferences?.keepTabsOnClose ?: true
+    private val saveHistoryEnabled: Boolean get() = currentPayload?.preferences?.saveHistory ?: true
+    private val enableBookmarks: Boolean get() = currentPayload?.preferences?.enableBookmarks ?: false
+    private val forbidSavePassword: Boolean get() = currentPayload?.preferences?.forbidSavePassword ?: true
 
     private val closeSlotReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -287,23 +359,56 @@ open class BrowserActivity : ComponentActivity() {
                 AndroidColor.TRANSPARENT
             )
         )
+        // Disable host Android/OEM Autofill Framework on :browser0 so credentials stay
+        // strictly isolated inside each profile's GeckoView Autocomplete.StorageDelegate.
+        window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 
         slotIndex = intent.getIntExtra(EXTRA_SLOT_INDEX, 0)
         profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
         profileName = intent.getStringExtra(EXTRA_PROFILE_NAME).orEmpty().ifBlank { "环境" }
         profileColor = intent.getLongExtra(EXTRA_PROFILE_COLOR, 0xFF2563EB)
         initialStartUrl = intent.getStringExtra(EXTRA_START_URL).orEmpty().ifBlank { "https://browserleaks.com/ip" }
+        launchOverrideUrl = intent.getStringExtra(EXTRA_OVERRIDE_URL).orEmpty()
         initialExtraUrls = intent.getStringArrayListExtra(EXTRA_EXTRA_URLS)?.filter { it.isNotBlank() }.orEmpty()
         activeSearchEngine = runCatching {
             SearchEngine.valueOf(intent.getStringExtra(EXTRA_SEARCH_ENGINE).orEmpty())
         }.getOrDefault(SearchEngine.GOOGLE)
         showWindowNameInBar = intent.getBooleanExtra(EXTRA_SHOW_WINDOW_NAME, true)
         val configYamlPath = intent.getStringExtra(EXTRA_CONFIG_YAML_PATH).orEmpty()
+        profileDirPath = intent.getStringExtra(EXTRA_PROFILE_DIR_PATH).orEmpty()
         val payloadJsonStr = intent.getStringExtra(EXTRA_PAYLOAD_JSON).orEmpty()
         initialSavedCookies = intent.getStringExtra(EXTRA_SAVED_COOKIES_JSON).orEmpty()
+        val customBookmarksJson = intent.getStringExtra(EXTRA_CUSTOM_BOOKMARKS_JSON).orEmpty()
+        val globalBookmarksJson = intent.getStringExtra(EXTRA_GLOBAL_BOOKMARKS_JSON).orEmpty()
+        accountLoginUrl = intent.getStringExtra(EXTRA_ACCOUNT_LOGIN_URL).orEmpty()
+        accountUsername = intent.getStringExtra(EXTRA_ACCOUNT_USERNAME).orEmpty()
+        accountPassword = intent.getStringExtra(EXTRA_ACCOUNT_PASSWORD).orEmpty()
+        accountTotpSecret = intent.getStringExtra(EXTRA_ACCOUNT_TOTP_SECRET).orEmpty()
         controlPort = intent.getIntExtra(EXTRA_CONTROL_PORT, -1)
         controlToken = intent.getStringExtra(EXTRA_CONTROL_TOKEN).orEmpty()
         proxyModeLabel = intent.getStringExtra(EXTRA_PROXY_MODE).orEmpty()
+
+        dataStore = ProfileBrowserDataStore(filesDir, profileId)
+        cookieSyncCoordinator = BrowserCookieSyncCoordinator(initialSavedCookies)
+        val loadedHistory = dataStore.loadHistory()
+        historyEntries.clear()
+        historyEntries.addAll(loadedHistory)
+        visitedUrlSet.clear()
+        loadedHistory.forEach { visitedUrlSet.add(it.url) }
+
+        savedLogins.clear()
+        savedLogins.addAll(dataStore.loadLogins())
+
+        profileBookmarks.clear()
+        if (customBookmarksJson.isNotBlank()) {
+            runCatching { json.decodeFromString<List<BookmarkItem>>(customBookmarksJson) }
+                .onSuccess { profileBookmarks.addAll(ProfileBrowserDataStore.mergeBookmarks(it, emptyList())) }
+        }
+        globalBookmarks.clear()
+        if (globalBookmarksJson.isNotBlank()) {
+            runCatching { json.decodeFromString<List<BookmarkItem>>(globalBookmarksJson) }
+                .onSuccess { globalBookmarks.addAll(ProfileBrowserDataStore.mergeBookmarks(it, emptyList())) }
+        }
 
         val initialExitIp = intent.getStringExtra(EXTRA_EXIT_IP).orEmpty()
         val initialCountry = intent.getStringExtra(EXTRA_EXIT_COUNTRY).orEmpty()
@@ -332,18 +437,15 @@ open class BrowserActivity : ComponentActivity() {
         }
 
         // Isolate JVM & Android LocaleList inside :browser0 BEFORE GeckoRuntime starts
-        // so the host phone's system locale (e.g. zh-CN) NEVER leaks into navigator.languages
-        // or SpiderMonkey Intl (with intl.regional_prefs.use_os_locales=true)!
-        val effLangs = currentPayload?.effectiveLanguages?.filter { it.isNotBlank() }.orEmpty()
-        val displayLang = currentPayload?.effectiveDisplayLanguage?.takeIf { it.isNotBlank() }
-        val orderedProcessLocales = buildList {
-            if (displayLang != null) add(displayLang)
-            effLangs.forEach { lang ->
-                if (none { it.equals(lang, ignoreCase = true) }) add(lang)
-            }
-        }
+        // so the host phone's system locale (e.g. zh-Hans-CN) NEVER leaks into navigator.languages
+        // or SpiderMonkey Intl (Gecko LocaleService checks OSPreferences via LocaleList.getDefault()
+        // even with intl.regional_prefs.use_os_locales=false whenever LanguagesMatch(appLocale, osLocale)
+        // is true — keeping full regional tags like "tr-TR,tr,en-US" makes both navigator.language and
+        // Intl resolve "tr-TR" identically to authentic Android Firefox / Fenix).
+        val orderedProcessLocales = resolveOrderedProcessLocales()
         if (orderedProcessLocales.isNotEmpty()) {
             runCatching {
+                GeckoConfigBuilder.writeActiveLocalesFile(filesDir, orderedProcessLocales)
                 val primary = Locale.forLanguageTag(orderedProcessLocales.first())
                 Locale.setDefault(primary)
                 val list = LocaleList.forLanguageTags(orderedProcessLocales.joinToString(","))
@@ -371,11 +473,18 @@ open class BrowserActivity : ComponentActivity() {
         }
     }
 
+    private fun resolveOrderedProcessLocales(): List<String> {
+        val effLangs = currentPayload?.effectiveLanguages?.filter { it.isNotBlank() }.orEmpty()
+        val displayLang = currentPayload?.effectiveDisplayLanguage?.takeIf { it.isNotBlank() }.orEmpty()
+        if (effLangs.isEmpty() && displayLang.isEmpty()) return emptyList()
+        return GeckoConfigBuilder.alignLanguagesToGeckoLocales(effLangs, displayLang)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val navUrl = intent.getStringExtra(EXTRA_NAVIGATE_URL)
         if (!navUrl.isNullOrBlank()) {
-            if (extensionApplied) {
+            if (extensionApplied && initialTabsReady) {
                 loadUrlInActiveTab(navUrl)
             } else {
                 pendingNavigationUrl = navUrl
@@ -389,10 +498,11 @@ open class BrowserActivity : ComponentActivity() {
             .javaScriptEnabled(true)
             .automaticFontSizeAdjustment(false)
             .remoteDebuggingEnabled(false)
+            .loginAutofillEnabled(!forbidSavePassword)
 
-        val effLangs = currentPayload?.effectiveLanguages?.filter { it.isNotBlank() }.orEmpty()
-        if (effLangs.isNotEmpty()) {
-            builder.locales(effLangs.toTypedArray())
+        val orderedLocales = resolveOrderedProcessLocales()
+        if (orderedLocales.isNotEmpty()) {
+            builder.locales(orderedLocales.toTypedArray())
         }
 
         if (configYamlPath.isNotBlank()) {
@@ -400,8 +510,92 @@ open class BrowserActivity : ComponentActivity() {
         }
 
         val runtime = GeckoRuntime.create(this, builder.build())
+        runtime.delegate = GeckoRuntime.Delegate {
+            // Invoked on UI thread AFTER Gecko completes XPCOM profile-before-change &
+            // flushes cookies.sqlite, LocalStorage, IndexedDB, and QuotaManager to disk.
+            finalizeProcessExitAfterGeckoShutdown()
+        }
+        runtime.autocompleteStorageDelegate = object : Autocomplete.StorageDelegate {
+            override fun onLoginFetch(domain: String): GeckoResult<Array<Autocomplete.LoginEntry>> {
+                if (forbidSavePassword) {
+                    return GeckoResult.fromValue(emptyArray())
+                }
+                val result = GeckoResult<Array<Autocomplete.LoginEntry>>()
+                ioExecutor.execute {
+                    val matched = dataStore.findMatchingLogins(
+                        requestedDomain = domain,
+                        profileLoginUrl = accountLoginUrl,
+                        profileUsername = accountUsername,
+                        profilePassword = accountPassword
+                    )
+                    result.complete(matched.map(::toGeckoLoginEntry).toTypedArray())
+                }
+                return result
+            }
+
+            override fun onLoginFetch(): GeckoResult<Array<Autocomplete.LoginEntry>> {
+                if (forbidSavePassword) {
+                    return GeckoResult.fromValue(emptyArray())
+                }
+                val result = GeckoResult<Array<Autocomplete.LoginEntry>>()
+                ioExecutor.execute {
+                    val matched = dataStore.findMatchingLogins(
+                        requestedDomain = null,
+                        profileLoginUrl = accountLoginUrl,
+                        profileUsername = accountUsername,
+                        profilePassword = accountPassword
+                    )
+                    result.complete(matched.map(::toGeckoLoginEntry).toTypedArray())
+                }
+                return result
+            }
+
+            override fun onLoginSave(login: Autocomplete.LoginEntry) {
+                if (forbidSavePassword) return
+                ioExecutor.execute {
+                    val updated = dataStore.upsertLogin(
+                        origin = login.origin,
+                        username = login.username,
+                        password = login.password,
+                        formActionOrigin = login.formActionOrigin.orEmpty(),
+                        httpRealm = login.httpRealm.orEmpty(),
+                        guid = login.guid
+                    )
+                    mainHandler.post {
+                        savedLogins.clear()
+                        savedLogins.addAll(updated)
+                        Toast.makeText(this@BrowserActivity, "已保存登录密码", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            override fun onLoginUsed(login: Autocomplete.LoginEntry, usedFields: Int) {
+                val id = login.guid ?: return
+                ioExecutor.execute {
+                    val updated = dataStore.markLoginUsed(id)
+                    mainHandler.post {
+                        savedLogins.clear()
+                        savedLogins.addAll(updated)
+                    }
+                }
+            }
+        }
         geckoRuntime = runtime
         installBuiltInFingerprintExtension(runtime)
+    }
+
+    private fun toGeckoLoginEntry(item: SavedLoginEntry): Autocomplete.LoginEntry {
+        val builder = Autocomplete.LoginEntry.Builder()
+            .guid(item.id)
+            .origin(item.origin)
+            .username(item.username)
+            .password(item.password)
+        if (item.httpRealm.isNotBlank()) {
+            builder.httpRealm(item.httpRealm)
+        } else {
+            builder.formActionOrigin(item.formActionOrigin.ifBlank { item.origin })
+        }
+        return builder.build()
     }
 
     private fun cancelExtensionBootTimers() {
@@ -439,10 +633,16 @@ open class BrowserActivity : ComponentActivity() {
                     }
 
                     override fun onDisconnect(p: WebExtension.Port) {
-                        if (nativeExtPort == p) nativeExtPort = null
+                        if (nativeExtPort == p) {
+                            nativeExtPort = null
+                            cookieSyncCoordinator.onPortDisconnected()
+                        }
                     }
                 })
                 pushConfigToExtension()
+                cookieSyncCoordinator.onPortConnected(shuttingDown)?.let { action ->
+                    dispatchStartupCookieImport(action.requestId, action.cookiesJson)
+                }
             }
         }, "phonebrowser")
     }
@@ -541,6 +741,62 @@ open class BrowserActivity : ComponentActivity() {
         }
     }
 
+    private fun runIo(task: () -> Unit) {
+        runCatching { ioExecutor.execute(task) }
+    }
+
+    private fun canSafelySyncCookiesToMainProcess(): Boolean {
+        if (!::cookieSyncCoordinator.isInitialized) return false
+        return cookieSyncCoordinator.canSafelySyncCookiesToMainProcess(
+            extensionApplied = extensionApplied,
+            hasPort = nativeExtPort != null,
+            initialTabsReady = initialTabsReady
+        )
+    }
+
+    private fun cancelStartupCookieImportFallback() {
+        startupCookieImportFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        startupCookieImportFallbackRunnable = null
+    }
+
+    private fun scheduleStartupCookieImportFallback() {
+        cancelStartupCookieImportFallback()
+        if (pendingStartUrlLoaded || shuttingDown) return
+        // Wait briefly for imported cookies to be committed into Gecko's cookie store
+        // before loading the first page, with a bounded fallback so startup never stalls.
+        val fallback = Runnable {
+            startupCookieImportFallbackRunnable = null
+            openInitialTabIfNeeded()
+        }
+        startupCookieImportFallbackRunnable = fallback
+        mainHandler.postDelayed(fallback, 1500L)
+    }
+
+    private fun dispatchStartupCookieImport(requestId: String, cookiesJson: String) {
+        val port = nativeExtPort
+        if (port == null) {
+            cookieSyncCoordinator.onStartupImportSendFailed(requestId)
+            scheduleStartupCookieImportFallback()
+            return
+        }
+        val posted = runCatching {
+            port.postMessage(JSONObject().apply {
+                put("type", "IMPORT_COOKIES")
+                put("requestId", requestId)
+                put("silent", true)
+                put("cookiesJson", cookiesJson)
+            })
+            true
+        }.getOrElse { e ->
+            Log.e("PhoneBrowser", "Failed to post startup IMPORT_COOKIES", e)
+            false
+        }
+        if (!posted) {
+            cookieSyncCoordinator.onStartupImportSendFailed(requestId)
+        }
+        scheduleStartupCookieImportFallback()
+    }
+
     private fun handleExtensionMessage(raw: Any) {
         val obj = raw as? JSONObject ?: return
         when (obj.optString("type")) {
@@ -551,30 +807,88 @@ open class BrowserActivity : ComponentActivity() {
                 isEngineReady = true
                 extensionInitFailed = false
                 extensionInitError = null
-                if (!pendingStartUrlLoaded) {
-                    if (initialSavedCookies.isNotBlank()) {
-                        sendImportCookies(initialSavedCookies)
+                when (val action = cookieSyncCoordinator.onConfigApplied(
+                    hasPort = nativeExtPort != null,
+                    initialTabsAlreadyStarted = pendingStartUrlLoaded
+                )) {
+                    BrowserCookieSyncCoordinator.ConfigAppliedAction.OpenTabsImmediately -> {
+                        openInitialTabIfNeeded()
                     }
-                    openInitialTabIfNeeded()
+                    is BrowserCookieSyncCoordinator.ConfigAppliedAction.SendStartupImport -> {
+                        dispatchStartupCookieImport(action.requestId, action.cookiesJson)
+                    }
+                    BrowserCookieSyncCoordinator.ConfigAppliedAction.DeferStartupImportUntilPortConnect -> {
+                        scheduleStartupCookieImportFallback()
+                    }
+                    BrowserCookieSyncCoordinator.ConfigAppliedAction.Ignore -> Unit
                 }
-                pendingNavigationUrl?.let { queued ->
-                    pendingNavigationUrl = null
-                    loadUrlInActiveTab(queued)
+                if (initialTabsReady) {
+                    pendingNavigationUrl?.let { queued ->
+                        pendingNavigationUrl = null
+                        loadUrlInActiveTab(queued)
+                    }
                 }
             }
             "COOKIES_EXPORTED" -> {
-                if (obj.optBoolean("ok")) {
-                    val cJson = obj.optString("cookiesJson", "[]")
-                    val cnt = obj.optInt("count", 0)
+                val ok = obj.optBoolean("ok")
+                val reqId = obj.optString("requestId")
+                val silent = obj.optBoolean("silent", false)
+                val cJson = obj.optString("cookiesJson", "[]")
+                val cnt = obj.optInt("count", 0)
+
+                if (pendingExitCookieSyncCallback != null &&
+                    (pendingExitCookieSyncRequestId.isNullOrBlank() || pendingExitCookieSyncRequestId == reqId)
+                ) {
+                    val cb = pendingExitCookieSyncCallback
+                    pendingExitCookieSyncCallback = null
+                    pendingExitCookieSyncRequestId = null
+                    exitCookieSyncTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+                    exitCookieSyncTimeoutRunnable = null
+                    cb?.invoke(if (ok) cJson else null)
+                    return
+                }
+
+                if (silent) {
+                    if (ok && canSafelySyncCookiesToMainProcess()) {
+                        markAndPersistCookiesAsync(cJson)
+                    }
+                    return
+                }
+
+                if (ok) {
                     cookieDialogText = cJson
                     cookieStatusMsg = "已提取 $cnt 条 Cookie"
-                    persistCookiesToMainProcess(cJson)
+                    if (canSafelySyncCookiesToMainProcess()) {
+                        markAndPersistCookiesAsync(cJson)
+                    }
                 } else {
                     cookieStatusMsg = "导出失败: ${obj.optString("error")}"
                 }
             }
             "COOKIES_IMPORTED" -> {
-                if (obj.optBoolean("ok")) {
+                val ok = obj.optBoolean("ok")
+                val reqId = obj.optString("requestId")
+                val silent = obj.optBoolean("silent", false)
+                when (val startupRes = cookieSyncCoordinator.onStartupImportResponse(reqId, ok)) {
+                    is BrowserCookieSyncCoordinator.StartupImportResult.Completed -> {
+                        cancelStartupCookieImportFallback()
+                        if (startupRes.ok && startupRes.cookiesJson.isNotBlank()) {
+                            runIo { dataStore.markCookiesSynced(startupRes.cookiesJson) }
+                        }
+                        if (!pendingStartUrlLoaded) {
+                            openInitialTabIfNeeded()
+                        }
+                        if (silent) return
+                    }
+                    BrowserCookieSyncCoordinator.StartupImportResult.Ignored -> {
+                        val manualRes = cookieSyncCoordinator.onManualImportResponse(reqId, ok)
+                        manualRes.payloadToPersist?.let { confirmedJson ->
+                            markAndPersistCookiesAsync(confirmedJson)
+                        }
+                    }
+                }
+                if (silent) return
+                if (ok) {
                     val cnt = obj.optInt("count", 0)
                     cookieStatusMsg = "已写入 $cnt 条 Cookie，刷新生效"
                 } else {
@@ -587,6 +901,26 @@ open class BrowserActivity : ComponentActivity() {
     private fun openInitialTabIfNeeded() {
         if (pendingStartUrlLoaded) return
         pendingStartUrlLoaded = true
+
+        if (keepTabsOnClose) {
+            val snapshot = dataStore.loadTabsSnapshot()
+            if (snapshot.tabs.isNotEmpty()) {
+                restoreSavedTabsSnapshot(snapshot)
+                if (launchOverrideUrl.isNotBlank()) {
+                    createNewTab(url = launchOverrideUrl, isStartPage = false, switchToIt = true)
+                }
+                initialTabsReady = true
+                persistTabsNow()
+                pendingNavigationUrl?.let { queued ->
+                    pendingNavigationUrl = null
+                    loadUrlInActiveTab(queued)
+                }
+                return
+            }
+        } else {
+            runIo { dataStore.clearTabsSnapshot() }
+        }
+
         val existingBootstrap = tabs.firstOrNull()
         if (existingBootstrap != null && existingBootstrap.isStartPage && existingBootstrap.url.isBlank()) {
             loadUrlInActiveTab(initialStartUrl)
@@ -595,6 +929,193 @@ open class BrowserActivity : ComponentActivity() {
         }
         initialExtraUrls.forEach { extraUrl ->
             createNewTab(url = extraUrl, isStartPage = false, switchToIt = false)
+        }
+        initialTabsReady = true
+        if (keepTabsOnClose) {
+            persistTabsNow()
+        }
+        pendingNavigationUrl?.let { queued ->
+            pendingNavigationUrl = null
+            loadUrlInActiveTab(queued)
+        }
+    }
+
+    private fun ensureSessionOpen(session: GeckoSession): Boolean {
+        if (session.isOpen) return true
+        val runtime = geckoRuntime ?: return false
+        session.open(runtime)
+        return true
+    }
+
+    private fun extractSessionStateCurrentUri(sessionState: GeckoSession.SessionState): String? {
+        return runCatching {
+            if (sessionState.isEmpty()) return null
+            val idx = sessionState.currentIndex
+            if (idx !in 0 until sessionState.size) return null
+            sessionState[idx].uri
+        }.getOrNull()
+    }
+
+    private fun restoreSavedTabsSnapshot(snapshot: com.phonebrowser.app.data.model.SavedTabsSnapshot) {
+        val runtime = geckoRuntime ?: return
+        if (snapshot.tabs.isEmpty()) {
+            if (tabs.isEmpty()) {
+                createNewTab(url = initialStartUrl, isStartPage = false, switchToIt = true)
+            }
+            return
+        }
+        val bootstrapTab = tabs.firstOrNull()?.takeIf { it.isStartPage && it.url.isBlank() }
+        if (bootstrapTab != null) {
+            tabs.clear()
+        }
+        val targetIdx = snapshot.activeIndex.coerceIn(0, snapshot.tabs.lastIndex)
+
+        snapshot.tabs.forEachIndexed { idx, record ->
+            val session = if (idx == targetIdx && bootstrapTab != null) {
+                bootstrapTab.session
+            } else {
+                createConfiguredGeckoSession(runtime)
+            }
+            val tabId = record.id.ifBlank { UUID.randomUUID().toString() }
+            attachSessionDelegates(session, tabId)
+            // Keep inactive restored tabs lazily closed; switchToTab() opens only the active tab.
+            val isStart = record.isStartPage || record.url.isBlank()
+            val restoredTitle = when {
+                isStart -> record.title.ifBlank { "新标签页" }
+                record.title.isNotBlank() && record.title != "新标签页" && record.title != "加载中..." -> record.title
+                else -> extractDisplayHost(record.url)
+            }
+            tabs.add(
+                BrowserTabItem(
+                    id = tabId,
+                    session = session,
+                    title = restoredTitle,
+                    url = if (isStart) "" else record.url,
+                    isStartPage = isStart,
+                    sessionStateJson = record.sessionStateJson,
+                    isPendingLazyRestore = !isStart && record.url.isNotBlank()
+                )
+            )
+        }
+
+        switchToTab(targetIdx)
+    }
+
+    private fun restoreTabIfPending(index: Int) {
+        val tab = tabs.getOrNull(index) ?: return
+        if (!tab.isPendingLazyRestore) return
+        if (!ensureSessionOpen(tab.session)) return
+        updateTab(tab.id) { it.copy(isPendingLazyRestore = false, isLoading = true, progress = 10) }
+
+        val restored = if (tab.sessionStateJson.isNotBlank()) {
+            runCatching {
+                val parsedState = GeckoSession.SessionState.fromString(tab.sessionStateJson)
+                val stateCurrentUri = parsedState?.let { extractSessionStateCurrentUri(it) }
+                if (parsedState != null &&
+                    parsedState.isNotEmpty() &&
+                    ProfileBrowserDataStore.isSessionStateUriCompatibleWithTab(stateCurrentUri, tab.url)
+                ) {
+                    tab.session.restoreState(parsedState)
+                    true
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+
+        if (!restored && tab.url.isNotBlank()) {
+            updateTab(tab.id) { it.copy(sessionStateJson = "") }
+            tab.session.loadUri(normalizeUrl(tab.url))
+        }
+    }
+
+    private fun createConfiguredGeckoSession(runtime: GeckoRuntime): GeckoSession {
+        val ua = currentPayload?.fingerprint?.userAgent.orEmpty()
+        val sessionSettings = GeckoSessionSettings.Builder()
+            .usePrivateMode(false)
+            .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+            .apply {
+                if (ua.isNotBlank()) userAgentOverride(ua)
+            }
+            .build()
+        return GeckoSession(sessionSettings)
+    }
+
+    private fun schedulePersistTabs(delayMs: Long = 350L) {
+        if (!initialTabsReady || shuttingDown) return
+        persistTabsRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable { persistTabsAsync() }
+        persistTabsRunnable = r
+        mainHandler.postDelayed(r, delayMs)
+    }
+
+    private fun captureSavedTabRecords(): Pair<List<SavedTabRecord>, Int> {
+        val records = tabs.map { tab ->
+            SavedTabRecord(
+                id = tab.id,
+                url = if (tab.isStartPage) "" else tab.url,
+                title = tab.title,
+                isStartPage = tab.isStartPage || tab.url.isBlank(),
+                sessionStateJson = if (tab.isStartPage) "" else tab.sessionStateJson
+            )
+        }
+        return records to activeTabIndex
+    }
+
+    private fun persistTabsAsync() {
+        if (!initialTabsReady) return
+        if (!keepTabsOnClose) {
+            ioExecutor.execute { dataStore.clearTabsSnapshot() }
+            return
+        }
+        if (tabs.isEmpty()) return
+        val (records, activeIdx) = captureSavedTabRecords()
+        ioExecutor.execute {
+            dataStore.saveTabsSnapshot(records, activeIdx)
+        }
+    }
+
+    private fun persistTabsNow() {
+        if (!initialTabsReady) return
+        if (!keepTabsOnClose) {
+            runCatching { ioExecutor.submit { dataStore.clearTabsSnapshot() }.get(600, TimeUnit.MILLISECONDS) }
+            return
+        }
+        if (tabs.isEmpty()) return
+        val (records, activeIdx) = captureSavedTabRecords()
+        runCatching {
+            ioExecutor.submit { dataStore.saveTabsSnapshot(records, activeIdx) }.get(800, TimeUnit.MILLISECONDS)
+        }.onFailure {
+            dataStore.saveTabsSnapshot(records, activeIdx)
+        }
+    }
+
+    private fun recordHistoryVisit(url: String, titleHint: String) {
+        if (!saveHistoryEnabled) return
+        if (!ProfileBrowserDataStore.isRecordableHistoryUrl(url)) return
+        visitedUrlSet.add(url)
+        runIo {
+            val updated = dataStore.recordVisit(url, titleHint)
+            mainHandler.post {
+                historyEntries.clear()
+                historyEntries.addAll(updated)
+                visitedUrlSet.clear()
+                updated.forEach { visitedUrlSet.add(it.url) }
+            }
+        }
+    }
+
+    private fun updateHistoryEntryTitle(url: String, title: String) {
+        if (!saveHistoryEnabled) return
+        if (!ProfileBrowserDataStore.isRecordableHistoryUrl(url) || title.isBlank()) return
+        runIo {
+            val updated = dataStore.updateHistoryTitle(url, title)
+            mainHandler.post {
+                historyEntries.clear()
+                historyEntries.addAll(updated)
+            }
         }
     }
 
@@ -607,7 +1128,8 @@ open class BrowserActivity : ComponentActivity() {
                 hasUserGesture: Boolean
             ) {
                 if (!newUrl.isNullOrBlank() && newUrl != "about:blank") {
-                    updateTab(tabId) { it.copy(url = newUrl, isStartPage = false) }
+                    updateTab(tabId) { it.copy(url = newUrl, isStartPage = false, isPendingLazyRestore = false) }
+                    schedulePersistTabs()
                 }
             }
 
@@ -617,6 +1139,23 @@ open class BrowserActivity : ComponentActivity() {
 
             override fun onCanGoForward(s: GeckoSession, canGoForward: Boolean) {
                 updateTab(tabId) { it.copy(canGoForward = canGoForward) }
+            }
+
+            override fun onLoadRequest(
+                s: GeckoSession,
+                request: GeckoSession.NavigationDelegate.LoadRequest
+            ): GeckoResult<AllowOrDeny> {
+                val parsed = ExternalAppUriParser.parseExternalLaunch(request.uri)
+                    ?: return GeckoResult.fromValue(AllowOrDeny.ALLOW)
+                mainHandler.post {
+                    if (pendingExternalAppPrompt?.request?.rawUri != parsed.rawUri) {
+                        pendingExternalAppPrompt = PendingExternalAppPrompt(
+                            request = parsed,
+                            session = s
+                        )
+                    }
+                }
+                return GeckoResult.fromValue(AllowOrDeny.DENY)
             }
 
             override fun onNewSession(s: GeckoSession, uri: String): GeckoResult<GeckoSession> {
@@ -656,15 +1195,53 @@ open class BrowserActivity : ComponentActivity() {
             }
 
             override fun onPageStart(s: GeckoSession, pageUrl: String) {
-                if (pageUrl != "about:blank") {
+                if (pageUrl != "about:blank" && ExternalAppUriParser.isBrowserInternalUri(pageUrl)) {
                     isBottomBarCollapsed = false
                     lastScrollY = 0
-                    updateTab(tabId) { it.copy(url = pageUrl, isStartPage = false, isLoading = true, progress = 12) }
+                    dismissedLoginSelectKeys.removeAll { it.startsWith("$tabId|") }
+                    pendingLoginSelectPrompt?.takeIf { it.tabId == tabId }?.let { prev ->
+                        prev.result.complete(prev.request.dismiss())
+                        pendingLoginSelectPrompt = null
+                    }
+                    updateTab(tabId) {
+                        val isNewPage = it.isStartPage ||
+                            !ProfileBrowserDataStore.isSessionStateUriCompatibleWithTab(it.url, pageUrl)
+                        val nextTitle = if (isNewPage || it.title.isBlank() || it.title == "新标签页" || it.title == "加载中...") {
+                            extractDisplayHost(pageUrl)
+                        } else {
+                            it.title
+                        }
+                        it.copy(
+                            url = pageUrl,
+                            title = nextTitle,
+                            isStartPage = false,
+                            isPendingLazyRestore = false,
+                            isLoading = true,
+                            progress = 12
+                        )
+                    }
+                    schedulePersistTabs()
                 }
             }
 
             override fun onPageStop(s: GeckoSession, success: Boolean) {
                 updateTab(tabId) { it.copy(isLoading = false, progress = 100) }
+                schedulePersistTabs()
+            }
+
+            override fun onSessionStateChange(s: GeckoSession, sessionState: GeckoSession.SessionState) {
+                val currentUri = extractSessionStateCurrentUri(sessionState)
+                if (!ProfileBrowserDataStore.isValidSessionStateUri(currentUri)) {
+                    return
+                }
+                val serialized = runCatching { sessionState.toString() }.getOrNull().orEmpty()
+                if (serialized.isNotBlank()) {
+                    val currentTab = tabs.firstOrNull { it.id == tabId }
+                    if (currentTab != null && !currentTab.isPendingLazyRestore && !currentTab.isStartPage) {
+                        updateTab(tabId) { it.copy(sessionStateJson = serialized) }
+                        schedulePersistTabs()
+                    }
+                }
             }
         }
 
@@ -672,7 +1249,103 @@ open class BrowserActivity : ComponentActivity() {
             override fun onTitleChange(s: GeckoSession, title: String?) {
                 if (!title.isNullOrBlank()) {
                     updateTab(tabId) { it.copy(title = title) }
+                    val tabUrl = tabs.firstOrNull { it.id == tabId }?.url.orEmpty()
+                    if (tabUrl.isNotBlank()) {
+                        updateHistoryEntryTitle(tabUrl, title)
+                    }
+                    schedulePersistTabs()
                 }
+            }
+        }
+
+        session.historyDelegate = object : GeckoSession.HistoryDelegate {
+            override fun onVisited(
+                s: GeckoSession,
+                url: String,
+                lastUri: String?,
+                flags: Int
+            ): GeckoResult<Boolean> {
+                if (!saveHistoryEnabled) {
+                    return GeckoResult.fromValue(false)
+                }
+                val isTopLevel = (flags and GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL) != 0
+                val isUnrecoverableError = (flags and GeckoSession.HistoryDelegate.VISIT_UNRECOVERABLE_ERROR) != 0
+                val isRedirectSource = (flags and (
+                    GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE or
+                        GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE_PERMANENT
+                    )) != 0
+                if (!isTopLevel || isUnrecoverableError || isRedirectSource || !ProfileBrowserDataStore.isRecordableHistoryUrl(url)) {
+                    return GeckoResult.fromValue(false)
+                }
+                val currentTab = tabs.firstOrNull { it.id == tabId }
+                val tabTitle = if (currentTab != null &&
+                    ProfileBrowserDataStore.isSessionStateUriCompatibleWithTab(currentTab.url, url)
+                ) currentTab.title else ""
+                recordHistoryVisit(url, tabTitle)
+                return GeckoResult.fromValue(true)
+            }
+
+            override fun getVisited(s: GeckoSession, urls: Array<out String>): GeckoResult<BooleanArray> {
+                if (!saveHistoryEnabled) {
+                    return GeckoResult.fromValue(BooleanArray(urls.size) { false })
+                }
+                val visited = BooleanArray(urls.size) { idx ->
+                    visitedUrlSet.contains(urls[idx])
+                }
+                return GeckoResult.fromValue(visited)
+            }
+        }
+
+        session.promptDelegate = object : GeckoSession.PromptDelegate {
+            override fun onLoginSave(
+                s: GeckoSession,
+                request: GeckoSession.PromptDelegate.AutocompleteRequest<Autocomplete.LoginSaveOption>
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                val firstOption = request.options.firstOrNull()
+                if (forbidSavePassword || firstOption == null) {
+                    return GeckoResult.fromValue(request.dismiss())
+                }
+                val res = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                mainHandler.post {
+                    pendingLoginSavePrompt?.let { prev ->
+                        prev.result.complete(prev.request.dismiss())
+                    }
+                    pendingLoginSavePrompt = PendingLoginSavePrompt(
+                        request = request,
+                        option = firstOption,
+                        result = res
+                    )
+                }
+                return res
+            }
+
+            override fun onLoginSelect(
+                s: GeckoSession,
+                request: GeckoSession.PromptDelegate.AutocompleteRequest<Autocomplete.LoginSelectOption>
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                if (forbidSavePassword || request.options.isEmpty()) {
+                    return GeckoResult.fromValue(request.dismiss())
+                }
+                val originHost = ProfileBrowserDataStore.extractHost(
+                    request.options.firstOrNull()?.value?.origin.orEmpty()
+                )
+                val originKey = "$tabId|$originHost"
+                if (dismissedLoginSelectKeys.contains(originKey)) {
+                    return GeckoResult.fromValue(request.dismiss())
+                }
+                val res = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                mainHandler.post {
+                    pendingLoginSelectPrompt?.let { prev ->
+                        prev.result.complete(prev.request.dismiss())
+                    }
+                    pendingLoginSelectPrompt = PendingLoginSelectPrompt(
+                        tabId = tabId,
+                        originKey = originKey,
+                        request = request,
+                        result = res
+                    )
+                }
+                return res
             }
         }
 
@@ -733,16 +1406,7 @@ open class BrowserActivity : ComponentActivity() {
 
     private fun createNewTab(url: String?, isStartPage: Boolean = false, switchToIt: Boolean = true) {
         val runtime = geckoRuntime ?: return
-        val ua = currentPayload?.fingerprint?.userAgent.orEmpty()
-        val sessionSettings = GeckoSessionSettings.Builder()
-            .usePrivateMode(false)
-            .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
-            .apply {
-                if (ua.isNotBlank()) userAgentOverride(ua)
-            }
-            .build()
-
-        val session = GeckoSession(sessionSettings)
+        val session = createConfiguredGeckoSession(runtime)
         val tabId = UUID.randomUUID().toString()
         attachSessionDelegates(session, tabId)
         session.open(runtime)
@@ -764,31 +1428,44 @@ open class BrowserActivity : ComponentActivity() {
         if (!isStartPage && normalized.isNotBlank()) {
             session.loadUri(normalized)
         }
+        schedulePersistTabs()
     }
 
     private fun createChildSession(uri: String): GeckoSession {
         val runtime = geckoRuntime!!
-        val ua = currentPayload?.fingerprint?.userAgent.orEmpty()
-        val settings = GeckoSessionSettings.Builder()
-            .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
-            .apply { if (ua.isNotBlank()) userAgentOverride(ua) }
-            .build()
-        val child = GeckoSession(settings)
+        val child = createConfiguredGeckoSession(runtime)
         val tabId = UUID.randomUUID().toString()
         attachSessionDelegates(child, tabId)
         tabs.add(BrowserTabItem(id = tabId, session = child, title = "新窗口", url = uri, isStartPage = false))
         activeTabIndex = tabs.lastIndex
         isBottomBarCollapsed = false
         geckoViewRef?.setSession(child)
+        schedulePersistTabs()
         return child
     }
 
     private fun loadUrlInActiveTab(rawInput: String) {
         val cur = activeTab() ?: return
+        if (!ensureSessionOpen(cur.session)) return
         val target = normalizeUrl(rawInput)
         isBottomBarCollapsed = false
-        updateTab(cur.id) { it.copy(url = target, isStartPage = false, isLoading = true, progress = 10) }
+        dismissedLoginSelectKeys.removeAll { it.startsWith("${cur.id}|") }
+        pendingLoginSelectPrompt?.takeIf { it.tabId == cur.id }?.let { prev ->
+            prev.result.complete(prev.request.dismiss())
+            pendingLoginSelectPrompt = null
+        }
+        updateTab(cur.id) {
+            it.copy(
+                url = target,
+                title = extractDisplayHost(target),
+                isStartPage = false,
+                isPendingLazyRestore = false,
+                isLoading = true,
+                progress = 10
+            )
+        }
         cur.session.loadUri(target)
+        schedulePersistTabs()
     }
 
     private fun updateTab(tabId: String, transform: (BrowserTabItem) -> BrowserTabItem) {
@@ -802,23 +1479,34 @@ open class BrowserActivity : ComponentActivity() {
 
     private fun switchToTab(index: Int) {
         if (index in tabs.indices) {
+            pendingLoginSelectPrompt?.let { prev ->
+                prev.result.complete(prev.request.dismiss())
+                pendingLoginSelectPrompt = null
+            }
             activeTabIndex = index
             isBottomBarCollapsed = false
             lastScrollY = 0
-            geckoViewRef?.setSession(tabs[index].session)
+            val targetTab = tabs[index]
+            ensureSessionOpen(targetTab.session)
+            geckoViewRef?.setSession(targetTab.session)
+            restoreTabIfPending(index)
+            schedulePersistTabs()
         }
     }
 
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
         val removed = tabs.removeAt(index)
-        runCatching { removed.session.close() }
+        if (removed.session.isOpen) {
+            runCatching { removed.session.close() }
+        }
         if (tabs.isEmpty()) {
             createNewTab(url = null, isStartPage = true, switchToIt = true)
         } else {
             val nextIdx = index.coerceAtMost(tabs.lastIndex)
             switchToTab(nextIdx)
         }
+        persistTabsNow()
     }
 
     private suspend fun fetchControlStatus(): ControlStatusResponse? = withContext(Dispatchers.IO) {
@@ -881,47 +1569,149 @@ open class BrowserActivity : ComponentActivity() {
         }
     }
 
-    private fun sendExportCookies() {
+    private fun sendExportCookies(silent: Boolean = false) {
         val port = nativeExtPort
         if (port == null) {
-            cookieStatusMsg = "指纹扩展尚未连接"
+            if (!silent) cookieStatusMsg = "指纹扩展尚未连接"
             return
         }
-        cookieStatusMsg = "正在提取 Cookie..."
+        if (!silent) cookieStatusMsg = "正在提取 Cookie..."
         port.postMessage(JSONObject().apply {
             put("type", "EXPORT_COOKIES")
             put("requestId", UUID.randomUUID().toString())
+            put("silent", silent)
         })
     }
 
-    private fun sendImportCookies(cookiesJson: String) {
+    private fun sendImportCookies(
+        cookiesJson: String,
+        silent: Boolean = false
+    ) {
         val port = nativeExtPort
         if (port == null) {
-            cookieStatusMsg = "指纹扩展尚未连接"
+            if (!silent) cookieStatusMsg = "指纹扩展尚未连接"
             return
         }
-        cookieStatusMsg = "正在写入 Cookie..."
-        port.postMessage(JSONObject().apply {
-            put("type", "IMPORT_COOKIES")
-            put("requestId", UUID.randomUUID().toString())
-            put("cookiesJson", cookiesJson)
-        })
-        persistCookiesToMainProcess(cookiesJson)
+        val reqId = cookieSyncCoordinator.registerManualImport(cookiesJson)
+        if (!silent) cookieStatusMsg = "正在写入 Cookie..."
+        val posted = runCatching {
+            port.postMessage(JSONObject().apply {
+                put("type", "IMPORT_COOKIES")
+                put("requestId", reqId)
+                put("silent", silent)
+                put("cookiesJson", cookiesJson)
+            })
+            true
+        }.getOrElse { e ->
+            Log.e("PhoneBrowser", "Failed to post manual IMPORT_COOKIES", e)
+            false
+        }
+        if (!posted) {
+            cookieSyncCoordinator.onManualImportSendFailed(reqId)
+            if (!silent) cookieStatusMsg = "导入失败: 扩展通道发送异常"
+        }
     }
 
-    private fun persistCookiesToMainProcess(cookiesJson: String) {
+    private fun markAndPersistCookiesAsync(cookiesJson: String) {
+        runIo {
+            dataStore.markCookiesSynced(cookiesJson)
+            postCookiesToControlServerSync(cookiesJson)
+        }
+    }
+
+    private fun postCookiesToControlServerSync(cookiesJson: String): Boolean {
+        if (controlPort <= 0) return false
+        return runCatching {
+            val encId = URLEncoder.encode(profileId, "UTF-8")
+            val req = Request.Builder()
+                .url("http://127.0.0.1:$controlPort/save_cookies?profileId=$encId")
+                .header("X-PB-Token", controlToken)
+                .post(cookiesJson.toRequestBody("application/json".toMediaType()))
+                .build()
+            controlHttp.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    private fun updateAndSyncProfileBookmarks(updated: List<BookmarkItem>) {
+        val normalized = ProfileBrowserDataStore.mergeBookmarks(updated, emptyList())
+        profileBookmarks.clear()
+        profileBookmarks.addAll(normalized)
         if (controlPort <= 0) return
-        Thread {
+        val payloadStr = json.encodeToString(normalized)
+        ioExecutor.execute {
             runCatching {
                 val encId = URLEncoder.encode(profileId, "UTF-8")
                 val req = Request.Builder()
-                    .url("http://127.0.0.1:$controlPort/save_cookies?profileId=$encId")
+                    .url("http://127.0.0.1:$controlPort/save_bookmarks?profileId=$encId")
                     .header("X-PB-Token", controlToken)
-                    .post(cookiesJson.toRequestBody("application/json".toMediaType()))
+                    .post(payloadStr.toRequestBody("application/json".toMediaType()))
                     .build()
                 controlHttp.newCall(req).execute().close()
             }
-        }.start()
+        }
+    }
+
+    private fun exportCookiesForShutdown(timeoutMs: Long, onDone: (String?) -> Unit) {
+        val port = nativeExtPort
+        if (!canSafelySyncCookiesToMainProcess() || port == null) {
+            onDone(null)
+            return
+        }
+        val reqId = "exit-${UUID.randomUUID()}"
+        pendingExitCookieSyncRequestId = reqId
+        pendingExitCookieSyncCallback = onDone
+        val timeoutTask = Runnable {
+            val cb = pendingExitCookieSyncCallback
+            pendingExitCookieSyncCallback = null
+            pendingExitCookieSyncRequestId = null
+            exitCookieSyncTimeoutRunnable = null
+            cb?.invoke(null)
+        }
+        exitCookieSyncTimeoutRunnable = timeoutTask
+        mainHandler.postDelayed(timeoutTask, timeoutMs)
+
+        runCatching {
+            port.postMessage(JSONObject().apply {
+                put("type", "EXPORT_COOKIES")
+                put("requestId", reqId)
+                put("silent", true)
+            })
+        }.onFailure {
+            mainHandler.removeCallbacks(timeoutTask)
+            pendingExitCookieSyncCallback = null
+            pendingExitCookieSyncRequestId = null
+            exitCookieSyncTimeoutRunnable = null
+            onDone(null)
+        }
+    }
+
+    private fun flushActiveSessionStates() {
+        tabs.forEach { tab ->
+            if (!tab.isStartPage && !tab.isPendingLazyRestore && tab.session.isOpen) {
+                runCatching { tab.session.flushSessionState() }
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (!shuttingDown && keepTabsOnClose && initialTabsReady) {
+            flushActiveSessionStates()
+            persistTabsNow()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!shuttingDown) {
+            if (keepTabsOnClose && initialTabsReady) {
+                persistTabsNow()
+            }
+            if (canSafelySyncCookiesToMainProcess()) {
+                // Background safety-net cookie sync in case Android LMK terminates :browser0 while backgrounded
+                sendExportCookies(silent = true)
+            }
+        }
     }
 
     private fun notifySlotClosedSync() {
@@ -941,34 +1731,166 @@ open class BrowserActivity : ComponentActivity() {
         runCatching { t.join(1200) }
     }
 
-    private fun shutdownProfileProcess() {
-        if (shuttingDown) return
-        shuttingDown = true
+    private fun launchExternalAppIntent(parsed: ExternalAppLaunchRequest) {
+        val launchIntent = runCatching {
+            if (parsed.scheme == "intent") {
+                Intent.parseUri(parsed.rawUri, Intent.URI_INTENT_SCHEME).apply {
+                    // Standard Chromium/Firefox intent:// hardening: clear explicit component & selector
+                    // and strip URI grant flags while keeping package + BROWSABLE filter matching.
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    component = null
+                    selector = null
+                    flags = flags and (
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                        ).inv()
+                }
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse(parsed.rawUri)).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                }
+            }
+        }.getOrNull()
+
+        if (launchIntent == null) {
+            Toast.makeText(this, "无法解析该外部应用链接", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (launchIntent.`package` == packageName) {
+            Toast.makeText(this, "已拦截非法自跳转请求", Toast.LENGTH_SHORT).show()
+            return
+        }
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        val launched = runCatching {
+            startActivity(launchIntent)
+            true
+        }.getOrElse { false }
+
+        if (!launched) {
+            Toast.makeText(
+                this,
+                "未找到可处理的应用（${parsed.targetPackage ?: "${parsed.scheme}://"}）",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun dismissAllPendingPrompts() {
         pendingPermissionPrompt?.result?.complete(
             GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
         )
         pendingPermissionPrompt = null
+        pendingExternalAppPrompt = null
+        pendingLoginSavePrompt?.let { p -> p.result.complete(p.request.dismiss()) }
+        pendingLoginSavePrompt = null
+        pendingLoginSelectPrompt?.let { p -> p.result.complete(p.request.dismiss()) }
+        pendingLoginSelectPrompt = null
+    }
+
+    private fun shutdownProfileProcess() {
+        if (shuttingDown) return
+        shuttingDown = true
+        isShuttingDownOverlay = true
+        dismissAllPendingPrompts()
         cancelExtensionBootTimers()
-        mainHandler.removeCallbacksAndMessages(null)
+        cancelStartupCookieImportFallback()
+        persistTabsRunnable?.let { mainHandler.removeCallbacks(it) }
+        persistTabsRunnable = null
         runCatching { unregisterReceiver(closeSlotReceiver) }
-        tabs.forEach { runCatching { it.session.close() } }
+
+        // Step 1: Flush GeckoSession back/forward & form states + persist tabs snapshot
+        if (initialTabsReady) {
+            if (keepTabsOnClose) {
+                flushActiveSessionStates()
+            }
+            persistTabsNow()
+        }
+
+        // Step 2: Allow ~200ms for final onSessionStateChange callbacks, then export updated cookies
+        // back to main SQLite DB before initiating clean GeckoRuntime shutdown.
+        mainHandler.postDelayed({
+            if (keepTabsOnClose && initialTabsReady) {
+                persistTabsNow()
+            }
+            if (!canSafelySyncCookiesToMainProcess()) {
+                beginGeckoRuntimeShutdown(fallbackTimeoutMs = 3000L)
+                return@postDelayed
+            }
+            exportCookiesForShutdown(timeoutMs = 1200L) { exportedCookiesJson ->
+                if (!exportedCookiesJson.isNullOrBlank()) {
+                    val scheduled = runCatching {
+                        ioExecutor.execute {
+                            dataStore.markCookiesSynced(exportedCookiesJson)
+                            postCookiesToControlServerSync(exportedCookiesJson)
+                            mainHandler.post {
+                                beginGeckoRuntimeShutdown(fallbackTimeoutMs = 3000L)
+                            }
+                        }
+                        true
+                    }.getOrDefault(false)
+                    if (!scheduled) {
+                        beginGeckoRuntimeShutdown(fallbackTimeoutMs = 3000L)
+                    }
+                } else {
+                    beginGeckoRuntimeShutdown(fallbackTimeoutMs = 3000L)
+                }
+            }
+        }, 200L)
+    }
+
+    private fun beginGeckoRuntimeShutdown(fallbackTimeoutMs: Long) {
+        tabs.forEach {
+            if (it.session.isOpen) {
+                runCatching { it.session.close() }
+            }
+        }
         tabs.clear()
+        val rt = geckoRuntime
+        if (rt == null) {
+            finalizeProcessExitAfterGeckoShutdown()
+            return
+        }
+        // Schedule generous fallback timeout while waiting for GeckoRuntime.Delegate.onShutdown()
+        // (which fires as soon as Gecko finishes flushing cookies.sqlite / LocalStorage / IndexedDB).
+        shutdownFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        val fallback = Runnable { finalizeProcessExitAfterGeckoShutdown() }
+        shutdownFallbackRunnable = fallback
+        mainHandler.postDelayed(fallback, fallbackTimeoutMs)
+        runCatching { rt.shutdown() }.onFailure {
+            finalizeProcessExitAfterGeckoShutdown()
+        }
+    }
+
+    private fun finalizeProcessExitAfterGeckoShutdown() {
+        if (!exitFinalized.compareAndSet(false, true)) return
+        shutdownFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        shutdownFallbackRunnable = null
+        mainHandler.removeCallbacksAndMessages(null)
+        runCatching { ioExecutor.submit {}.get(600, TimeUnit.MILLISECONDS) }
+        runCatching { ioExecutor.shutdown() }
         notifySlotClosedSync()
-        runCatching { geckoRuntime?.shutdown() }
-        finishAndRemoveTask()
-        Handler(Looper.getMainLooper()).postDelayed({
-            Process.killProcess(Process.myPid())
-        }, 250)
+        runCatching { finishAndRemoveTask() }
+        Process.killProcess(Process.myPid())
     }
 
     override fun onDestroy() {
         super.onDestroy()
         cancelExtensionBootTimers()
-        mainHandler.removeCallbacksAndMessages(null)
+        cancelStartupCookieImportFallback()
+        persistTabsRunnable?.let { mainHandler.removeCallbacks(it) }
+        persistTabsRunnable = null
         if (!shuttingDown) {
-            notifySlotClosedSync()
-            runCatching { geckoRuntime?.shutdown() }
-            Process.killProcess(Process.myPid())
+            shuttingDown = true
+            dismissAllPendingPrompts()
+            if (initialTabsReady) {
+                persistTabsNow()
+            }
+            runCatching { unregisterReceiver(closeSlotReceiver) }
+            // Never SIGKILL at 0ms — give GeckoRuntime up to 2.5s (or onShutdown callback) to flush SQLite/DOMStorage!
+            beginGeckoRuntimeShutdown(fallbackTimeoutMs = 2500L)
         }
     }
 
@@ -1005,6 +1927,9 @@ open class BrowserActivity : ComponentActivity() {
         var showTabsGrid by remember { mutableStateOf(false) }
         var showAddressOverlay by remember { mutableStateOf(false) }
         var showCookieDialog by remember { mutableStateOf(false) }
+        var showHistorySheet by remember { mutableStateOf(false) }
+        var showBookmarkSheet by remember { mutableStateOf(false) }
+        var showPasswordSheet by remember { mutableStateOf(false) }
         var showCloseConfirm by remember { mutableStateOf(false) }
         var showCheckSitesInSheet by remember { mutableStateOf(false) }
         var showFpDetailsInSheet by remember { mutableStateOf(false) }
@@ -1019,16 +1944,25 @@ open class BrowserActivity : ComponentActivity() {
         }
 
         BackHandler {
+            val activeLoginSelect = pendingLoginSelectPrompt
             when {
+                activeLoginSelect != null -> {
+                    dismissedLoginSelectKeys.add(activeLoginSelect.originKey)
+                    activeLoginSelect.result.complete(activeLoginSelect.request.dismiss())
+                    pendingLoginSelectPrompt = null
+                }
                 showAddressOverlay -> showAddressOverlay = false
                 showTabsGrid -> showTabsGrid = false
+                showHistorySheet -> showHistorySheet = false
+                showBookmarkSheet -> showBookmarkSheet = false
+                showPasswordSheet -> showPasswordSheet = false
                 showInspector -> showInspector = false
                 tab != null && !tab.isStartPage && tab.canGoBack -> tab.session.goBack()
                 else -> showCloseConfirm = true
             }
         }
 
-        val quickBookmarks = remember {
+        val builtInBookmarks = remember {
             listOf(
                 StartPageBookmark("BL", "BrowserLeaks", "https://browserleaks.com/ip", InkPrimary),
                 StartPageBookmark("PS", "Pixelscan", "https://pixelscan.net", VertexSky),
@@ -1039,6 +1973,31 @@ open class BrowserActivity : ComponentActivity() {
                 StartPageBookmark("AZ", "Amazon", "https://www.amazon.com", DiamondAmber),
                 StartPageBookmark("G", "Google", "https://www.google.com", VertexSky)
             )
+        }
+        val mergedCustomBookmarks = ProfileBrowserDataStore.mergeBookmarks(
+            profileBookmarks.toList(),
+            globalBookmarks.toList()
+        )
+        val accentPalette = remember {
+            listOf(InkPrimary, VertexSky, DiamondEmerald, DiamondViolet, DiamondAmber)
+        }
+        val quickBookmarks = if (enableBookmarks) {
+            mergedCustomBookmarks.mapIndexed { idx, bm ->
+                StartPageBookmark(
+                    code = ProfileBrowserDataStore.buildBookmarkMonogram(bm.title, bm.url),
+                    label = bm.title,
+                    url = bm.url,
+                    accent = accentPalette[idx % accentPalette.size]
+                )
+            }
+        } else {
+            builtInBookmarks
+        }
+        val normalizedActiveUrl = if (tab != null && !tab.isStartPage) {
+            ProfileBrowserDataStore.normalizeBookmarkUrl(tab.url)
+        } else ""
+        val isActivePageBookmarked = normalizedActiveUrl.isNotBlank() && profileBookmarks.any {
+            it.url.trimEnd('/').equals(normalizedActiveUrl.trimEnd('/'), ignoreCase = true)
         }
 
         Box(
@@ -1069,8 +2028,14 @@ open class BrowserActivity : ComponentActivity() {
                         AndroidView(
                             factory = { ctx ->
                                 GeckoView(ctx).also { gv ->
+                                    gv.autofillEnabled = false
+                                    gv.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                                     geckoViewRef = gv
-                                    activeTab()?.session?.let { gv.setSession(it) }
+                                    activeTab()?.session?.let { s ->
+                                        if (ensureSessionOpen(s)) {
+                                            gv.setSession(s)
+                                        }
+                                    }
                                 }
                             },
                             modifier = Modifier
@@ -1086,9 +2051,37 @@ open class BrowserActivity : ComponentActivity() {
                             liveStatus = st,
                             proxyModeLabel = proxyModeLabel,
                             bookmarks = quickBookmarks,
+                            customBookmarksEnabled = enableBookmarks,
                             onSelectUrl = { loadUrlInActiveTab(it) },
+                            onManageBookmarks = { showBookmarkSheet = true },
                             onOpenShield = { showInspector = true }
                         )
+                    }
+
+                    // Frosted Graceful Shutdown Overlay
+                    if (isShuttingDownOverlay) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(LiquidGlassStrong),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator(
+                                    color = InkPrimary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Text(
+                                    text = "正在保存登录态与标签页",
+                                    fontFamily = AtelierSerifFamily,
+                                    color = InkPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
 
                     // Frosted Engine Boot Splash / Fail-Closed Anti-Leak Gate
@@ -1468,10 +2461,18 @@ open class BrowserActivity : ComponentActivity() {
                 AddressSearchOverlay(
                     initialUrl = if (tab?.isStartPage == true) "" else tab?.url.orEmpty(),
                     bookmarks = quickBookmarks,
+                    customBookmarksEnabled = enableBookmarks,
+                    historyEntries = historyEntries.toList(),
+                    saveHistoryEnabled = saveHistoryEnabled,
                     onSubmit = { target ->
                         keyboard?.hide()
                         showAddressOverlay = false
                         loadUrlInActiveTab(target)
+                    },
+                    onOpenHistory = {
+                        keyboard?.hide()
+                        showAddressOverlay = false
+                        showHistorySheet = true
                     },
                     onDismiss = {
                         keyboard?.hide()
@@ -1502,6 +2503,99 @@ open class BrowserActivity : ComponentActivity() {
                     },
                     onDone = { showTabsGrid = false }
                 )
+            }
+
+            // ==================== 4b. NON-MODAL LOGIN AUTOFILL BAR (ABOVE IME, NEVER STEALS FOCUS) ====================
+            pendingLoginSelectPrompt?.takeIf { !showTabsGrid && !showAddressOverlay }?.let { prompt ->
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = PaperWhite,
+                    borderColor = SwissLine,
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Key,
+                            contentDescription = null,
+                            tint = VertexSky,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            prompt.request.options.forEach { option ->
+                                val entry = option.value
+                                Surface(
+                                    color = VertexSkySoft,
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, Color(0x332563EB)),
+                                    modifier = Modifier.springClickable(haptic = true) {
+                                        prompt.result.complete(prompt.request.confirm(option))
+                                        pendingLoginSelectPrompt = null
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = entry.username.ifBlank { "已存账号" },
+                                            color = InkPrimary,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "填充",
+                                            color = VertexSky,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Alabaster)
+                                .border(1.dp, SwissLine, CircleShape)
+                                .clickable {
+                                    dismissedLoginSelectKeys.add(prompt.originKey)
+                                    prompt.result.complete(prompt.request.dismiss())
+                                    pendingLoginSelectPrompt = null
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "忽略填充",
+                                tint = InkSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -1707,48 +2801,105 @@ open class BrowserActivity : ComponentActivity() {
                         }
                     }
 
-                    // 4-Tile Quick Action Bar (Cookie | Check Sites | Start Page | Close)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ShieldActionTile(
-                            icon = Icons.Outlined.Cookie,
-                            label = "Cookie",
-                            modifier = Modifier.weight(1f)
+                    // 2x4 Quick Action Grid (History | Bookmarks | Passwords | Cookie / Star | Check Sites | Start Page | Close)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            showInspector = false
-                            cookieStatusMsg = null
-                            showCookieDialog = true
-                        }
-                        ShieldActionTile(
-                            icon = Icons.Outlined.Radar,
-                            label = "检测站",
-                            highlighted = showCheckSitesInSheet,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            showCheckSitesInSheet = !showCheckSitesInSheet
-                        }
-                        ShieldActionTile(
-                            icon = Icons.Outlined.Home,
-                            label = "起始页",
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            showInspector = false
-                            val cur = activeTab()
-                            if (cur != null) {
-                                updateTab(cur.id) { it.copy(isStartPage = true, title = "新标签页") }
-                                isBottomBarCollapsed = false
+                            ShieldActionTile(
+                                icon = Icons.Outlined.History,
+                                label = "历史",
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                showInspector = false
+                                showHistorySheet = true
+                            }
+                            ShieldActionTile(
+                                icon = Icons.Outlined.BookmarkBorder,
+                                label = "书签",
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                showInspector = false
+                                showBookmarkSheet = true
+                            }
+                            ShieldActionTile(
+                                icon = Icons.Outlined.Key,
+                                label = "密码",
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                showInspector = false
+                                showPasswordSheet = true
+                            }
+                            ShieldActionTile(
+                                icon = Icons.Outlined.Cookie,
+                                label = "Cookie",
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                showInspector = false
+                                cookieStatusMsg = null
+                                showCookieDialog = true
                             }
                         }
-                        ShieldActionTile(
-                            icon = Icons.Outlined.PowerSettingsNew,
-                            label = "关闭",
-                            isDanger = true,
-                            modifier = Modifier.weight(1f)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            showInspector = false
-                            showCloseConfirm = true
+                            ShieldActionTile(
+                                icon = if (isActivePageBookmarked) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                                label = if (isActivePageBookmarked) "已收藏" else "收藏",
+                                highlighted = isActivePageBookmarked,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (normalizedActiveUrl.isBlank()) {
+                                    Toast.makeText(this@BrowserActivity, "当前页不可收藏", Toast.LENGTH_SHORT).show()
+                                } else if (isActivePageBookmarked) {
+                                    val updated = profileBookmarks.filterNot {
+                                        it.url.trimEnd('/').equals(normalizedActiveUrl.trimEnd('/'), ignoreCase = true)
+                                    }
+                                    updateAndSyncProfileBookmarks(updated)
+                                    Toast.makeText(this@BrowserActivity, "已取消收藏", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val title = tab?.title?.takeIf { it.isNotBlank() && it != "加载中..." }
+                                        ?: ProfileBrowserDataStore.extractHost(normalizedActiveUrl).removePrefix("www.")
+                                    val updated = listOf(BookmarkItem(title = title, url = normalizedActiveUrl)) + profileBookmarks.toList()
+                                    updateAndSyncProfileBookmarks(updated)
+                                    Toast.makeText(this@BrowserActivity, "已加入自定义书签", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            ShieldActionTile(
+                                icon = Icons.Outlined.Radar,
+                                label = "检测站",
+                                highlighted = showCheckSitesInSheet,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                showCheckSitesInSheet = !showCheckSitesInSheet
+                            }
+                            ShieldActionTile(
+                                icon = Icons.Outlined.Home,
+                                label = "起始页",
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                showInspector = false
+                                val cur = activeTab()
+                                if (cur != null) {
+                                    updateTab(cur.id) {
+                                        it.copy(isStartPage = true, title = "新标签页", isPendingLazyRestore = false)
+                                    }
+                                    isBottomBarCollapsed = false
+                                    schedulePersistTabs()
+                                }
+                            }
+                            ShieldActionTile(
+                                icon = Icons.Outlined.PowerSettingsNew,
+                                label = "关闭",
+                                isDanger = true,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                showInspector = false
+                                showCloseConfirm = true
+                            }
                         }
                     }
 
@@ -1848,6 +2999,124 @@ open class BrowserActivity : ComponentActivity() {
             )
         }
 
+        // ==================== 6b. EXTERNAL APP LAUNCH GUARD ====================
+        pendingExternalAppPrompt?.let { prompt ->
+            val parsed = prompt.request
+            AlertDialog(
+                onDismissRequest = { pendingExternalAppPrompt = null },
+                containerColor = PaperWhite,
+                shape = RoundedCornerShape(20.dp),
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "外部应用唤起",
+                            fontFamily = AtelierSerifFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = InkPrimary
+                        )
+                        Surface(
+                            color = DiamondRoseSoft,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(0.6.dp, DiamondRoseBorder)
+                        ) {
+                            Text(
+                                text = if (parsed.isHighRiskSystemTarget) "高风险" else "脱离隔离",
+                                color = DiamondRose,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(
+                            color = Alabaster,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.8.dp, SwissLine),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = parsed.friendlyTargetName(),
+                                    color = InkPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = parsed.targetIdentifierLine(),
+                                    fontFamily = AtelierMonoFamily,
+                                    color = InkSecondary,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = DiamondRoseSoft,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.8.dp, DiamondRoseBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (parsed.isHighRiskSystemTarget) {
+                                    "唤起本机系统服务将绕过独立代理，并可能读取真机硬件与本机账号导致强关联。"
+                                } else {
+                                    "跳出外部应用将脱离当前独立代理与指纹隔离环境，可能暴露真实网络。"
+                                },
+                                color = DiamondRose,
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            )
+                        }
+
+                        parsed.fallbackWebUrl?.let { fallbackUrl ->
+                            VertexSecondaryButton(
+                                text = "网页内打开（保持隔离）",
+                                onClick = {
+                                    pendingExternalAppPrompt = null
+                                    prompt.session.loadUri(fallbackUrl)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    VertexPrimaryButton(
+                        text = "保持隔离",
+                        onClick = { pendingExternalAppPrompt = null }
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        pendingExternalAppPrompt = null
+                        launchExternalAppIntent(parsed)
+                    }) {
+                        Text(
+                            "仍要唤起本机",
+                            color = DiamondRose,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            )
+        }
+
         // ==================== 7. SAFE SHUTDOWN CONFIRMATION ====================
         pendingPermissionPrompt?.let { prompt ->
             AlertDialog(
@@ -1893,6 +3162,179 @@ open class BrowserActivity : ComponentActivity() {
             )
         }
 
+        // ==================== 6a. HISTORY / BOOKMARKS / PASSWORDS SHEETS ====================
+        if (showHistorySheet) {
+            BrowserHistorySheet(
+                entries = historyEntries.toList(),
+                saveHistoryEnabled = saveHistoryEnabled,
+                onOpenUrl = { url -> loadUrlInActiveTab(url) },
+                onDeleteEntry = { entryId ->
+                    runIo {
+                        val updated = dataStore.deleteHistoryEntry(entryId)
+                        mainHandler.post {
+                            historyEntries.clear()
+                            historyEntries.addAll(updated)
+                            visitedUrlSet.clear()
+                            updated.forEach { visitedUrlSet.add(it.url) }
+                        }
+                    }
+                },
+                onClearAll = {
+                    runIo {
+                        dataStore.clearHistory()
+                        mainHandler.post {
+                            historyEntries.clear()
+                            visitedUrlSet.clear()
+                            Toast.makeText(this@BrowserActivity, "已清空本环境历史", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                onDismiss = { showHistorySheet = false }
+            )
+        }
+
+        if (showBookmarkSheet) {
+            BookmarkManagerSheet(
+                profileBookmarks = profileBookmarks.toList(),
+                globalBookmarks = globalBookmarks.toList(),
+                bookmarksEnabled = enableBookmarks,
+                allowEditGlobal = false,
+                currentPageTitle = if (tab?.isStartPage == true) "" else tab?.title.orEmpty(),
+                currentPageUrl = normalizedActiveUrl,
+                onOpenUrl = { url -> loadUrlInActiveTab(url) },
+                onUpdateProfileBookmarks = { updated -> updateAndSyncProfileBookmarks(updated) },
+                onDismiss = { showBookmarkSheet = false }
+            )
+        }
+
+        if (showPasswordSheet) {
+            BrowserPasswordsSheet(
+                savedLogins = savedLogins.toList(),
+                forbidSavePassword = forbidSavePassword,
+                accountLoginUrl = accountLoginUrl,
+                accountUsername = accountUsername,
+                accountPassword = accountPassword,
+                accountTotpSecret = accountTotpSecret,
+                onCopyText = { label, text ->
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+                    Toast.makeText(this@BrowserActivity, "已复制$label", Toast.LENGTH_SHORT).show()
+                },
+                onAddLogin = { origin, username, password ->
+                    runIo {
+                        val updated = dataStore.upsertLogin(origin = origin, username = username, password = password)
+                        mainHandler.post {
+                            savedLogins.clear()
+                            savedLogins.addAll(updated)
+                            Toast.makeText(this@BrowserActivity, "已保存凭据", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                onDeleteLogin = { id ->
+                    runIo {
+                        val updated = dataStore.deleteLogin(id)
+                        mainHandler.post {
+                            savedLogins.clear()
+                            savedLogins.addAll(updated)
+                        }
+                    }
+                },
+                onClearAll = {
+                    runIo {
+                        dataStore.clearLogins()
+                        mainHandler.post {
+                            savedLogins.clear()
+                            Toast.makeText(this@BrowserActivity, "已清空本环境密码", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                onDismiss = { showPasswordSheet = false }
+            )
+        }
+
+        // ==================== 6c. NATIVE LOGIN SAVE / AUTOFILL PROMPTS ====================
+        pendingLoginSavePrompt?.let { prompt ->
+            val login = prompt.option.value
+            val hostLabel = ProfileBrowserDataStore.extractHost(login.origin).ifBlank { login.origin }
+            AlertDialog(
+                onDismissRequest = {
+                    prompt.result.complete(prompt.request.dismiss())
+                    pendingLoginSavePrompt = null
+                },
+                containerColor = PaperWhite,
+                shape = RoundedCornerShape(20.dp),
+                title = {
+                    Text(
+                        "保存网站密码",
+                        fontFamily = AtelierSerifFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = InkPrimary
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "是否将以下登录凭据保存在本独立环境中？",
+                            color = InkSecondary,
+                            fontSize = 13.sp
+                        )
+                        Surface(
+                            color = Alabaster,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, SwissLine),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = hostLabel,
+                                    color = InkPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = login.username.ifBlank { "（无用户名）" },
+                                    color = InkSecondary,
+                                    fontFamily = AtelierMonoFamily,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "••••••••",
+                                    color = InkTertiary,
+                                    fontFamily = AtelierMonoFamily,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    VertexPrimaryButton(
+                        text = "保存",
+                        onClick = {
+                            prompt.result.complete(prompt.request.confirm(prompt.option))
+                            pendingLoginSavePrompt = null
+                        }
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        prompt.result.complete(prompt.request.dismiss())
+                        pendingLoginSavePrompt = null
+                    }) {
+                        Text("暂不", color = InkSecondary)
+                    }
+                }
+            )
+        }
+
         if (showCloseConfirm) {
             AlertDialog(
                 onDismissRequest = { showCloseConfirm = false },
@@ -1909,7 +3351,11 @@ open class BrowserActivity : ComponentActivity() {
                 },
                 text = {
                     Text(
-                        "释放独立代理端口与隔离进程，本环境 Cookie 与登录态自动保留。",
+                        if (keepTabsOnClose) {
+                            "自动同步最新 Cookie、保留当前标签页与登录态，随后安全关闭隔离进程。"
+                        } else {
+                            "自动同步最新 Cookie 与本地登录态，随后安全关闭隔离进程。"
+                        },
                         color = InkSecondary,
                         fontSize = 13.5.sp
                     )
@@ -1948,13 +3394,21 @@ open class BrowserActivity : ComponentActivity() {
         const val EXTRA_PROFILE_NAME = "profile_name"
         const val EXTRA_PROFILE_COLOR = "profile_color"
         const val EXTRA_START_URL = "start_url"
+        const val EXTRA_OVERRIDE_URL = "override_url"
         const val EXTRA_EXTRA_URLS = "extra_urls"
         const val EXTRA_SEARCH_ENGINE = "search_engine"
         const val EXTRA_SHOW_WINDOW_NAME = "show_window_name"
         const val EXTRA_NAVIGATE_URL = "navigate_url"
         const val EXTRA_CONFIG_YAML_PATH = "config_yaml_path"
+        const val EXTRA_PROFILE_DIR_PATH = "profile_dir_path"
         const val EXTRA_PAYLOAD_JSON = "payload_json"
         const val EXTRA_SAVED_COOKIES_JSON = "saved_cookies_json"
+        const val EXTRA_CUSTOM_BOOKMARKS_JSON = "custom_bookmarks_json"
+        const val EXTRA_GLOBAL_BOOKMARKS_JSON = "global_bookmarks_json"
+        const val EXTRA_ACCOUNT_LOGIN_URL = "account_login_url"
+        const val EXTRA_ACCOUNT_USERNAME = "account_username"
+        const val EXTRA_ACCOUNT_PASSWORD = "account_password"
+        const val EXTRA_ACCOUNT_TOTP_SECRET = "account_totp_secret"
         const val EXTRA_CONTROL_PORT = "control_port"
         const val EXTRA_CONTROL_TOKEN = "control_token"
         const val EXTRA_EXIT_IP = "exit_ip"
@@ -1974,7 +3428,9 @@ private fun AtelierStartPageView(
     liveStatus: ControlStatusResponse?,
     proxyModeLabel: String,
     bookmarks: List<StartPageBookmark>,
+    customBookmarksEnabled: Boolean,
     onSelectUrl: (String) -> Unit,
+    onManageBookmarks: () -> Unit,
     onOpenShield: () -> Unit
 ) {
     val flag = remember(liveStatus?.countryCode) { countryCodeToFlagEmoji(liveStatus?.countryCode) }
@@ -1987,6 +3443,7 @@ private fun AtelierStartPageView(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(top = 18.dp, bottom = 128.dp),
@@ -2066,48 +3523,98 @@ private fun AtelierStartPageView(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        bookmarks.chunked(4).forEach { rowItems ->
+                        if (customBookmarksEnabled) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                rowItems.forEach { bm ->
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .springClickable(haptic = true) { onSelectUrl(bm.url) },
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(
+                                Text(
+                                    text = "自定义书签",
+                                    color = InkTertiary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "管理 ›",
+                                    color = VertexSky,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onManageBookmarks)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        if (customBookmarksEnabled && bookmarks.isEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "暂无自定义书签",
+                                    color = InkSecondary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                VertexSecondaryButton(
+                                    text = "添加书签",
+                                    icon = Icons.Outlined.Add,
+                                    onClick = onManageBookmarks
+                                )
+                            }
+                        } else {
+                            bookmarks.take(12).chunked(4).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    rowItems.forEach { bm ->
+                                        Column(
                                             modifier = Modifier
-                                                .size(52.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(Alabaster)
-                                                .border(1.dp, SwissLine, RoundedCornerShape(14.dp)),
-                                            contentAlignment = Alignment.Center
+                                                .weight(1f)
+                                                .springClickable(haptic = true) { onSelectUrl(bm.url) },
+                                            horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            DiamondDot(
-                                                color = bm.accent,
-                                                size = 5.dp,
+                                            Box(
                                                 modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(top = 7.dp, end = 7.dp)
-                                            )
+                                                    .size(52.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Alabaster)
+                                                    .border(1.dp, SwissLine, RoundedCornerShape(14.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                DiamondDot(
+                                                    color = bm.accent,
+                                                    size = 5.dp,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(top = 7.dp, end = 7.dp)
+                                                )
+                                                Text(
+                                                    text = bm.code,
+                                                    color = InkPrimary,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                            Spacer(Modifier.height(6.dp))
                                             Text(
-                                                text = bm.code,
-                                                color = InkPrimary,
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.SemiBold
+                                                text = bm.label,
+                                                color = InkSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = bm.label,
-                                            color = InkSecondary,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    }
+                                    repeat(4 - rowItems.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -2416,15 +3923,37 @@ private fun AtelierTabGridOverlay(
 private fun AddressSearchOverlay(
     initialUrl: String,
     bookmarks: List<StartPageBookmark>,
+    customBookmarksEnabled: Boolean,
+    historyEntries: List<BrowserHistoryEntry>,
+    saveHistoryEnabled: Boolean,
     onSubmit: (String) -> Unit,
+    onOpenHistory: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var query by remember { mutableStateOf(initialUrl) }
+    var query by remember(initialUrl) { mutableStateOf(initialUrl) }
+    var hasEditedQuery by remember(initialUrl) { mutableStateOf(false) }
+    val effectiveFilterQuery = if (hasEditedQuery) query else ""
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         delay(60)
         runCatching { focusRequester.requestFocus() }
+    }
+
+    val historySuggestions = remember(historyEntries, effectiveFilterQuery, saveHistoryEnabled) {
+        if (!saveHistoryEnabled) emptyList()
+        else ProfileBrowserDataStore.rankHistorySuggestions(
+            entries = historyEntries,
+            rawQuery = effectiveFilterQuery,
+            limit = if (effectiveFilterQuery.isBlank()) 5 else 6
+        )
+    }
+    val filteredBookmarks = remember(bookmarks, effectiveFilterQuery) {
+        val q = effectiveFilterQuery.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) bookmarks.take(10)
+        else bookmarks.filter {
+            it.label.lowercase(Locale.ROOT).contains(q) || it.url.lowercase(Locale.ROOT).contains(q)
+        }.take(6)
     }
 
     Column(
@@ -2459,7 +3988,10 @@ private fun AddressSearchOverlay(
                     }
                     BasicTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = {
+                            query = it
+                            hasEditedQuery = true
+                        },
                         singleLine = true,
                         textStyle = TextStyle(color = InkPrimary, fontSize = 14.sp),
                         cursorBrush = SolidColor(VertexSky),
@@ -2479,7 +4011,10 @@ private fun AddressSearchOverlay(
                         tint = InkTertiary,
                         modifier = Modifier
                             .size(16.dp)
-                            .clickable { query = "" }
+                            .clickable {
+                                query = ""
+                                hasEditedQuery = false
+                            }
                     )
                 }
             }
@@ -2494,33 +4029,120 @@ private fun AddressSearchOverlay(
             )
         }
 
-        Text("快捷访问", color = InkTertiary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        SwissCard(shape = RoundedCornerShape(16.dp)) {
-            bookmarks.forEachIndexed { idx, bm ->
-                if (idx > 0) InsetDivider()
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (historySuggestions.isNotEmpty()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSubmit(bm.url) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        DiamondDot(color = bm.accent, size = 6.dp)
-                        Text(bm.label, color = InkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    }
                     Text(
-                        text = bm.url.removePrefix("https://").removePrefix("www.").trimEnd('/'),
+                        text = if (effectiveFilterQuery.isBlank()) "最近浏览" else "历史联想",
                         color = InkTertiary,
-                        fontFamily = AtelierMonoFamily,
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
                     )
+                    Text(
+                        text = "全部历史 ›",
+                        color = VertexSky,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenHistory)
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                }
+                SwissCard(shape = RoundedCornerShape(16.dp)) {
+                    historySuggestions.forEachIndexed { idx, entry ->
+                        if (idx > 0) InsetDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSubmit(entry.url) }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.History,
+                                contentDescription = null,
+                                tint = InkTertiary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = entry.title.ifBlank { ProfileBrowserDataStore.extractHost(entry.url) },
+                                    color = InkPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = entry.url.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/'),
+                                    color = InkTertiary,
+                                    fontFamily = AtelierMonoFamily,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (filteredBookmarks.isNotEmpty()) {
+                Text(
+                    text = if (customBookmarksEnabled) "自定义书签" else "快捷访问",
+                    color = InkTertiary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                SwissCard(shape = RoundedCornerShape(16.dp)) {
+                    filteredBookmarks.forEachIndexed { idx, bm ->
+                        if (idx > 0) InsetDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSubmit(bm.url) }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            DiamondDot(color = bm.accent, size = 6.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = bm.label,
+                                    color = InkPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = bm.url.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/'),
+                                    color = InkTertiary,
+                                    fontFamily = AtelierMonoFamily,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -3,10 +3,13 @@ package com.phonebrowser.app.browser
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Process
+import android.view.WindowManager
 import com.phonebrowser.app.data.model.BrowserProfile
 import com.phonebrowser.app.data.model.ProxyBindingMode
 import com.phonebrowser.app.data.model.RoxyUtils
+import com.phonebrowser.app.data.storage.ProfileBrowserDataStore
 import com.phonebrowser.app.data.storage.ProfileRepository
 import com.phonebrowser.app.proxy.ProxyEngineService
 import com.phonebrowser.app.proxy.ProxyManager
@@ -117,8 +120,8 @@ class BrowserSlotManager(
                         setPackage(appContext.packageName)
                     }
                     appContext.sendBroadcast(closeIntent)
-                    // Wait up to 2.5s for :browser0 to cleanly shut down GeckoRuntime and exit
-                    repeat(25) {
+                    // Wait up to 5.0s for :browser0 to flush tabs, sync cookies, and cleanly shut down GeckoRuntime
+                    repeat(50) {
                         if (!isBrowser0ProcessAlive()) return@repeat
                         delay(100)
                     }
@@ -153,7 +156,8 @@ class BrowserSlotManager(
                 }
 
                 val profileDir = repository.getProfileGeckoDir(workingProfile.id)
-                applyStartupCleanup(profileDir, prefs)
+                val profileDataStore = ProfileBrowserDataStore(appContext.filesDir, workingProfile.id)
+                applyStartupCleanup(profileDir, profileDataStore, prefs)
 
                 val (localPort, exitIp) = proxyManager.prepareProfileTunnel(workingProfile, 0)
                 // If user tapped another profile during a slow residential proxy check, abort cleanly
@@ -195,7 +199,8 @@ class BrowserSlotManager(
                     filesDir = appContext.filesDir,
                     profile = refreshedProfile,
                     payload = payload,
-                    profileDir = profileDir
+                    profileDir = profileDir,
+                    physicalWidthPx = resolveHostPhysicalWidthPx()
                 )
 
                 repository.markProfileOpened(refreshedProfile.id)
@@ -209,13 +214,20 @@ class BrowserSlotManager(
                     )
                 )
 
-                val normalizedCookies = if (refreshedProfile.savedCookiesJson.isNotBlank()) {
+                val normalizedCookies = if (!prefs.clearCookieOnLaunch && refreshedProfile.savedCookiesJson.isNotBlank()) {
                     val parsed = RoxyUtils.detectAndNormalizeCookies(
                         refreshedProfile.savedCookiesJson,
                         refreshedProfile.platformLoginUrl.ifBlank { refreshedProfile.startUrl }
                     )
                     if (parsed.count > 0) parsed.normalizedJson else refreshedProfile.savedCookiesJson
                 } else ""
+                val startupCookiesToImport = if (
+                    profileDataStore.shouldImportCookiesOnLaunch(
+                        normalizedCookiesJson = normalizedCookies,
+                        clearCookieOnLaunch = prefs.clearCookieOnLaunch,
+                        geckoProfileDir = profileDir
+                    )
+                ) normalizedCookies else ""
 
                 val intent = Intent(callerContext, BrowserSlot0Activity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -224,6 +236,7 @@ class BrowserSlotManager(
                     putExtra(BrowserActivity.EXTRA_PROFILE_NAME, refreshedProfile.name)
                     putExtra(BrowserActivity.EXTRA_PROFILE_COLOR, refreshedProfile.colorHex)
                     putExtra(BrowserActivity.EXTRA_START_URL, overrideUrl?.takeIf { it.isNotBlank() } ?: refreshedProfile.startUrl)
+                    putExtra(BrowserActivity.EXTRA_OVERRIDE_URL, overrideUrl?.trim().orEmpty())
                     putStringArrayListExtra(
                         BrowserActivity.EXTRA_EXTRA_URLS,
                         ArrayList(
@@ -234,8 +247,15 @@ class BrowserSlotManager(
                     putExtra(BrowserActivity.EXTRA_SEARCH_ENGINE, refreshedProfile.searchEngine.name)
                     putExtra(BrowserActivity.EXTRA_SHOW_WINDOW_NAME, refreshedProfile.preferences.showWindowNameInBar)
                     putExtra(BrowserActivity.EXTRA_CONFIG_YAML_PATH, configFile.absolutePath)
+                    putExtra(BrowserActivity.EXTRA_PROFILE_DIR_PATH, profileDir.absolutePath)
                     putExtra(BrowserActivity.EXTRA_PAYLOAD_JSON, json.encodeToString(payload))
-                    putExtra(BrowserActivity.EXTRA_SAVED_COOKIES_JSON, normalizedCookies)
+                    putExtra(BrowserActivity.EXTRA_SAVED_COOKIES_JSON, startupCookiesToImport)
+                    putExtra(BrowserActivity.EXTRA_CUSTOM_BOOKMARKS_JSON, json.encodeToString(refreshedProfile.customBookmarks))
+                    putExtra(BrowserActivity.EXTRA_GLOBAL_BOOKMARKS_JSON, json.encodeToString(repository.globalBookmarks.value))
+                    putExtra(BrowserActivity.EXTRA_ACCOUNT_LOGIN_URL, refreshedProfile.platformLoginUrl)
+                    putExtra(BrowserActivity.EXTRA_ACCOUNT_USERNAME, refreshedProfile.accountUsername)
+                    putExtra(BrowserActivity.EXTRA_ACCOUNT_PASSWORD, refreshedProfile.accountPassword)
+                    putExtra(BrowserActivity.EXTRA_ACCOUNT_TOTP_SECRET, refreshedProfile.totpSecret)
                     putExtra(BrowserActivity.EXTRA_CONTROL_PORT, controlPort)
                     putExtra(BrowserActivity.EXTRA_CONTROL_TOKEN, proxyManager.controlToken)
                     putExtra(BrowserActivity.EXTRA_EXIT_IP, exitIp?.ip.orEmpty())
@@ -250,7 +270,27 @@ class BrowserSlotManager(
         }
     }
 
-    private fun applyStartupCleanup(profileDir: File, prefs: com.phonebrowser.app.data.model.WindowPreferences) {
+    private fun resolveHostPhysicalWidthPx(): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            val bounds = wm?.maximumWindowMetrics?.bounds
+            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                return minOf(bounds.width(), bounds.height())
+            }
+        }
+        val dm = appContext.resources.displayMetrics
+        val shortEdge = minOf(dm.widthPixels, dm.heightPixels)
+        return if (shortEdge > 0) shortEdge else GeckoConfigBuilder.DEFAULT_PHYSICAL_WIDTH_PX
+    }
+
+    private fun applyStartupCleanup(
+        profileDir: File,
+        profileDataStore: ProfileBrowserDataStore,
+        prefs: com.phonebrowser.app.data.model.WindowPreferences
+    ) {
+        if (prefs.clearCookieOnLaunch) {
+            profileDataStore.clearCookieSyncState()
+        }
         if (!profileDir.exists()) return
         if (prefs.clearCacheOnLaunch) {
             File(profileDir, "cache2").deleteRecursively()

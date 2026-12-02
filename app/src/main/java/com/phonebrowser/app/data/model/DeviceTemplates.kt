@@ -113,7 +113,7 @@ object DeviceTemplates {
             id = "firefox_native_pixel",
             displayName = "Google Pixel 8 (Android 15 · 主力全绿)",
             osVersion = "15", brand = "Google", model = "Pixel 8",
-            screenWidth = 412, screenHeight = 915, dpr = 2.625, cpuCores = 8, memoryGb = 8,
+            screenWidth = 412, screenHeight = 915, dpr = 2.625, cpuCores = 6, memoryGb = 8,
             gpuVendor = "ARM", gpuRenderer = "Mali-G715",
             note = "主力推荐 · 双站实测全绿"
         ),
@@ -128,7 +128,7 @@ object DeviceTemplates {
             id = "pixel_8_pro",
             displayName = "Google Pixel 8 Pro (Android 14)",
             osVersion = "14", brand = "Google", model = "Pixel 8 Pro",
-            screenWidth = 448, screenHeight = 998, dpr = 3.0, cpuCores = 8, memoryGb = 12,
+            screenWidth = 448, screenHeight = 998, dpr = 3.0, cpuCores = 6, memoryGb = 12,
             gpuVendor = "ARM", gpuRenderer = "Mali-G715"
         ),
         androidFirefoxTemplate(
@@ -156,21 +156,21 @@ object DeviceTemplates {
             id = "galaxy_s24_exynos",
             displayName = "Samsung Galaxy S24 (Android 14)",
             osVersion = "14", brand = "Samsung", model = "SM-S921U",
-            screenWidth = 360, screenHeight = 780, dpr = 3.0, cpuCores = 8, memoryGb = 8,
+            screenWidth = 360, screenHeight = 780, dpr = 3.0, cpuCores = 6, memoryGb = 8,
             gpuVendor = "Qualcomm", gpuRenderer = "Adreno (TM) 750", fonts = samsungFonts
         ),
         androidFirefoxTemplate(
             id = "galaxy_s23",
             displayName = "Samsung Galaxy S23 (Android 14)",
             osVersion = "14", brand = "Samsung", model = "SM-S911B",
-            screenWidth = 360, screenHeight = 780, dpr = 3.0, cpuCores = 8, memoryGb = 8,
+            screenWidth = 360, screenHeight = 780, dpr = 3.0, cpuCores = 6, memoryGb = 8,
             gpuVendor = "Qualcomm", gpuRenderer = "Adreno (TM) 740", fonts = samsungFonts
         ),
         androidFirefoxTemplate(
             id = "galaxy_a55",
             displayName = "Samsung Galaxy A55 5G (Android 14)",
             osVersion = "14", brand = "Samsung", model = "SM-A556E",
-            screenWidth = 412, screenHeight = 915, dpr = 2.625, cpuCores = 6, memoryGb = 8,
+            screenWidth = 412, screenHeight = 915, dpr = 2.625, cpuCores = 4, memoryGb = 8,
             gpuVendor = "ARM", gpuRenderer = "Mali-G68", fonts = samsungFonts
         ),
         androidFirefoxTemplate(
@@ -191,7 +191,7 @@ object DeviceTemplates {
             id = "redmi_note_13_pro",
             displayName = "Redmi Note 13 Pro (Android 14)",
             osVersion = "14", brand = "Redmi", model = "2312DRA50G",
-            screenWidth = 393, screenHeight = 873, dpr = 2.75, cpuCores = 6, memoryGb = 8,
+            screenWidth = 393, screenHeight = 873, dpr = 2.75, cpuCores = 4, memoryGb = 8,
             gpuVendor = "Qualcomm", gpuRenderer = "Adreno (TM) 710", fonts = xiaomiFonts
         ),
         androidFirefoxTemplate(
@@ -219,21 +219,21 @@ object DeviceTemplates {
             id = "motorola_edge_50",
             displayName = "Motorola Edge 50 Pro (Android 14)",
             osVersion = "14", brand = "Motorola", model = "XT2403-2",
-            screenWidth = 407, screenHeight = 904, dpr = 3.0, cpuCores = 8, memoryGb = 8,
+            screenWidth = 407, screenHeight = 904, dpr = 3.0, cpuCores = 4, memoryGb = 8,
             gpuVendor = "Qualcomm", gpuRenderer = "Adreno (TM) 720"
         ),
         androidFirefoxTemplate(
             id = "nothing_phone_2",
             displayName = "Nothing Phone (2) (Android 14)",
             osVersion = "14", brand = "Nothing", model = "A065",
-            screenWidth = 412, screenHeight = 919, dpr = 2.625, cpuCores = 8, memoryGb = 12,
+            screenWidth = 412, screenHeight = 919, dpr = 2.625, cpuCores = 4, memoryGb = 12,
             gpuVendor = "Qualcomm", gpuRenderer = "Adreno (TM) 730"
         ),
         androidFirefoxTemplate(
             id = "sony_xperia_1_vi",
             displayName = "Sony Xperia 1 VI (Android 14)",
             osVersion = "14", brand = "Sony", model = "XQ-EC72",
-            screenWidth = 384, screenHeight = 832, dpr = 2.8125, cpuCores = 8, memoryGb = 12,
+            screenWidth = 384, screenHeight = 832, dpr = 2.8125, cpuCores = 6, memoryGb = 12,
             gpuVendor = "Qualcomm", gpuRenderer = "Adreno (TM) 750"
         ),
         MobileDeviceTemplate(

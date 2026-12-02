@@ -2,6 +2,7 @@ package com.phonebrowser.app.data.storage
 
 import android.content.Context
 import com.phonebrowser.app.data.model.AppBackupBundle
+import com.phonebrowser.app.data.model.BookmarkItem
 import com.phonebrowser.app.data.model.BrowserProfile
 import com.phonebrowser.app.data.model.DeviceTemplates
 import com.phonebrowser.app.data.model.DynamicApiPool
@@ -48,9 +49,12 @@ class ProfileRepository(private val appContext: Context) {
     val preProxyEnabled: StateFlow<Boolean> = _preProxyEnabled.asStateFlow()
     private val _preProxyUrl = MutableStateFlow(DEFAULT_PRE_PROXY_URL)
     val preProxyUrl: StateFlow<String> = _preProxyUrl.asStateFlow()
+    private val _globalBookmarks = MutableStateFlow<List<BookmarkItem>>(emptyList())
+    val globalBookmarks: StateFlow<List<BookmarkItem>> = _globalBookmarks.asStateFlow()
 
     init {
         loadPreProxySettings()
+        loadGlobalBookmarks()
         reloadAll()
         ensureDefaultsSeeded()
         upgradeLegacyAndroidProfiles()
@@ -127,6 +131,24 @@ class ProfileRepository(private val appContext: Context) {
         }
         val parsed = com.phonebrowser.app.proxy.ProxyParser.parseLine(rawUrl, ProxyProtocol.SOCKS5)
         UpstreamDialer.globalPreProxy = parsed?.toEndpoint()
+    }
+
+    private fun loadGlobalBookmarks() {
+        val raw = prefs.getString("global_bookmarks_json", null).orEmpty()
+        val parsed = if (raw.isBlank()) {
+            emptyList()
+        } else {
+            runCatching { prettyJson.decodeFromString<List<BookmarkItem>>(raw) }.getOrDefault(emptyList())
+        }
+        _globalBookmarks.value = ProfileBrowserDataStore.mergeBookmarks(parsed, emptyList())
+    }
+
+    fun saveGlobalBookmarks(bookmarks: List<BookmarkItem>) {
+        val normalized = ProfileBrowserDataStore.mergeBookmarks(bookmarks, emptyList())
+        prefs.edit()
+            .putString("global_bookmarks_json", prettyJson.encodeToString(normalized))
+            .apply()
+        _globalBookmarks.value = normalized
     }
 
     fun reloadAll() {
@@ -245,6 +267,7 @@ class ProfileRepository(private val appContext: Context) {
     fun deleteProfile(id: String) {
         db.deleteProfile(id)
         clearProfileStorageDir(id)
+        ProfileBrowserDataStore.deleteAllForProfile(appContext.filesDir, id)
         _profiles.value = db.loadAllProfiles()
     }
 
@@ -261,6 +284,7 @@ class ProfileRepository(private val appContext: Context) {
         if (cfg.exists()) cfg.delete()
         val cacheDir = File(appContext.cacheDir, profileId)
         if (cacheDir.exists()) cacheDir.deleteRecursively()
+        ProfileBrowserDataStore.clearSessionArtifactsForProfile(appContext.filesDir, profileId)
     }
 
     fun clearAllBrowserCaches() {
@@ -271,6 +295,7 @@ class ProfileRepository(private val appContext: Context) {
                 child.deleteRecursively()
             }
         }
+        ProfileBrowserDataStore.clearAllSessionArtifacts(appContext.filesDir)
     }
 
     /**
@@ -337,7 +362,8 @@ class ProfileRepository(private val appContext: Context) {
             profiles = _profiles.value,
             proxyNodes = _proxyNodes.value,
             dynamicTemplates = _dynamicTemplates.value,
-            dynamicApiPools = _dynamicApiPools.value
+            dynamicApiPools = _dynamicApiPools.value,
+            globalBookmarks = _globalBookmarks.value
         )
         return prettyJson.encodeToString(bundle)
     }
@@ -348,6 +374,11 @@ class ProfileRepository(private val appContext: Context) {
         bundle.dynamicApiPools.forEach { db.upsertDynamicApiPool(it) }
         bundle.proxyNodes.forEach { db.upsertProxyNode(it) }
         bundle.profiles.forEach { db.upsertProfile(it) }
+        if (bundle.globalBookmarks.isNotEmpty()) {
+            saveGlobalBookmarks(
+                ProfileBrowserDataStore.mergeBookmarks(_globalBookmarks.value, bundle.globalBookmarks)
+            )
+        }
         reloadAll()
         bundle.profiles.size + bundle.proxyNodes.size
     }

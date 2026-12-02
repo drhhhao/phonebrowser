@@ -47,7 +47,8 @@ class ProxyControlServer(
     private val onStatus: (profileId: String) -> ControlStatusResponse,
     private val onRotate: (profileId: String) -> ControlStatusResponse,
     private val onSaveCookies: (profileId: String, cookiesJson: String) -> Boolean,
-    private val onSlotClosed: (profileId: String, slotIndex: Int) -> Unit
+    private val onSlotClosed: (profileId: String, slotIndex: Int) -> Unit,
+    private val onSaveBookmarks: (profileId: String, bookmarksJson: String) -> Boolean = { _, _ -> false }
 ) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     private val running = AtomicBoolean(false)
@@ -130,6 +131,10 @@ class ProxyControlServer(
                     json.encodeToString(onRotate(profileId))
                 method == "POST" && path == "/save_cookies" -> {
                     val ok = onSaveCookies(profileId, body)
+                    """{"ok":$ok}"""
+                }
+                method == "POST" && path == "/save_bookmarks" -> {
+                    val ok = onSaveBookmarks(profileId, body)
                     """{"ok":$ok}"""
                 }
                 method == "POST" && path == "/slot_closed" -> {

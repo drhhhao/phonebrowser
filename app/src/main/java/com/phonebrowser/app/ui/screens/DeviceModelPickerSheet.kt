@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,7 +79,8 @@ fun DeviceModelPickerSheet(
     selectedTemplateId: String,
     onSelect: (MobileDeviceTemplate) -> Unit,
     onRandomDevice: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    pureModeEnabled: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
@@ -225,19 +227,35 @@ fun DeviceModelPickerSheet(
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
                 items(filtered, key = { it.id }) { tpl ->
-                    val isSelected = tpl.id == selectedTemplateId
+                    val isDisabled = pureModeEnabled && !DeviceTemplates.isAllowedInStrictMode(tpl)
+                    val isSelected = tpl.id == selectedTemplateId && !isDisabled
                     SwissCard(
                         shape = RoundedCornerShape(14.dp),
-                        borderColor = if (isSelected) InkPrimary else SwissLine,
-                        containerColor = if (isSelected) Alabaster else PaperWhite
+                        borderColor = when {
+                            isDisabled -> Color(0xFFEFEFEF)
+                            isSelected -> InkPrimary
+                            else -> SwissLine
+                        },
+                        containerColor = when {
+                            isDisabled -> Alabaster
+                            isSelected -> Alabaster
+                            else -> PaperWhite
+                        },
+                        shadowElevation = if (isDisabled) 0.dp else 2.dp
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    onSelect(tpl)
-                                    onDismiss()
-                                }
+                                .then(
+                                    if (isDisabled) {
+                                        Modifier
+                                    } else {
+                                        Modifier.clickable {
+                                            onSelect(tpl)
+                                            onDismiss()
+                                        }
+                                    }
+                                )
                                 .padding(horizontal = 13.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -245,14 +263,32 @@ fun DeviceModelPickerSheet(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSelected) InkPrimary else Alabaster)
-                                    .border(1.dp, if (isSelected) InkPrimary else SwissLine, RoundedCornerShape(10.dp)),
+                                    .background(
+                                        when {
+                                            isDisabled -> Color(0xFFF2F2F4)
+                                            isSelected -> InkPrimary
+                                            else -> Alabaster
+                                        }
+                                    )
+                                    .border(
+                                        1.dp,
+                                        when {
+                                            isDisabled -> Color(0xFFEAEAEA)
+                                            isSelected -> InkPrimary
+                                            else -> SwissLine
+                                        },
+                                        RoundedCornerShape(10.dp)
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Smartphone,
                                     contentDescription = null,
-                                    tint = if (isSelected) PaperWhite else InkPrimary,
+                                    tint = when {
+                                        isDisabled -> Color(0xFFBDBDBD)
+                                        isSelected -> PaperWhite
+                                        else -> InkPrimary
+                                    },
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -267,54 +303,96 @@ fun DeviceModelPickerSheet(
                                 ) {
                                     Text(
                                         text = "${tpl.brand} ${tpl.model}",
-                                        color = InkPrimary,
+                                        color = if (isDisabled) Color(0xFFA3A3A3) else InkPrimary,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 14.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    Surface(
-                                        color = if (tpl.isNativeConsistent) DiamondEmeraldSoft else DiamondAmberSoft,
-                                        shape = CircleShape
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    if (isDisabled) {
+                                        Surface(
+                                            color = Color(0xFFEFEFF1),
+                                            shape = CircleShape
                                         ) {
-                                            DiamondDot(
-                                                color = if (tpl.isNativeConsistent) DiamondEmerald else DiamondAmber,
-                                                size = 4.5.dp
-                                            )
                                             Text(
-                                                text = if (tpl.isNativeConsistent) "全绿" else "跨内核",
-                                                color = if (tpl.isNativeConsistent) DiamondEmeraldText else DiamondAmberText,
+                                                text = "已禁用",
+                                                color = Color(0xFF7A7A7A),
                                                 fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
+                                        }
+                                    } else {
+                                        Surface(
+                                            color = if (tpl.isNativeConsistent) DiamondEmeraldSoft else DiamondAmberSoft,
+                                            shape = CircleShape
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                DiamondDot(
+                                                    color = if (tpl.isNativeConsistent) DiamondEmerald else DiamondAmber,
+                                                    size = 4.5.dp
+                                                )
+                                                Text(
+                                                    text = if (tpl.isNativeConsistent) "全绿" else "跨内核",
+                                                    color = if (tpl.isNativeConsistent) DiamondEmeraldText else DiamondAmberText,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                                Text(
-                                    text = "${tpl.osType.label} ${tpl.osVersion} · ${tpl.screenWidth}×${tpl.screenHeight} · ${tpl.cpuCores}核 · ${tpl.gpuRenderer}",
-                                    color = InkTertiary,
-                                    fontFamily = AtelierMonoFamily,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (isDisabled) {
+                                    Text(
+                                        text = "强风控禁跨内核",
+                                        color = Color(0xFFB3B3B3),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${tpl.osType.label} ${tpl.osVersion} · ${tpl.screenWidth}×${tpl.screenHeight} · ${tpl.cpuCores}核 · ${tpl.gpuRenderer}",
+                                        color = InkTertiary,
+                                        fontFamily = AtelierMonoFamily,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isSelected) InkPrimary else Color.Transparent)
-                                    .border(1.dp, if (isSelected) InkPrimary else SwissLine, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSelected) {
-                                    Icon(Icons.Outlined.Check, contentDescription = null, tint = PaperWhite, modifier = Modifier.size(14.dp))
+                            if (isDisabled) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFF2F2F4)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = "已禁用",
+                                        tint = Color(0xFFB0B0B0),
+                                        modifier = Modifier.size(11.5.dp)
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) InkPrimary else Color.Transparent)
+                                        .border(1.dp, if (isSelected) InkPrimary else SwissLine, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(Icons.Outlined.Check, contentDescription = null, tint = PaperWhite, modifier = Modifier.size(14.dp))
+                                    }
                                 }
                             }
                         }
@@ -335,7 +413,12 @@ fun DeviceModelPickerSheet(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     DiamondDot(color = DiamondEmerald, size = 5.5.dp)
-                    Text("安卓机型同源全绿", color = DiamondEmeraldText, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = if (pureModeEnabled) "纯净模式仅限安卓" else "安卓机型同源全绿",
+                        color = DiamondEmeraldText,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
                 VertexSecondaryButton(
                     text = "随机机型",

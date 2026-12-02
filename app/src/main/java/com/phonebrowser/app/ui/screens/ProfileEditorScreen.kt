@@ -51,12 +51,14 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -113,6 +115,7 @@ import com.phonebrowser.app.proxy.ProxyChecker
 import com.phonebrowser.app.proxy.ProxyManager
 import com.phonebrowser.app.proxy.ProxyParser
 import com.phonebrowser.app.proxy.ProxyPrerequisiteMonitor
+import com.phonebrowser.app.ui.components.BookmarkManagerSheet
 import com.phonebrowser.app.ui.components.BrowserLanguagePickerSheet
 import com.phonebrowser.app.ui.components.CompactTextField
 import com.phonebrowser.app.ui.components.CountryFlagBadge
@@ -155,6 +158,7 @@ import com.phonebrowser.app.ui.theme.InkSecondary
 import com.phonebrowser.app.ui.theme.InkTertiary
 import com.phonebrowser.app.ui.theme.PaperWhite
 import com.phonebrowser.app.ui.theme.SwissLine
+import com.phonebrowser.app.ui.theme.SwissLineSoft
 import com.phonebrowser.app.ui.theme.VertexSky
 import com.phonebrowser.app.ui.theme.VertexSkySoft
 import kotlinx.coroutines.launch
@@ -177,6 +181,7 @@ fun ProfileEditorScreen(
 
     val allProfiles by repository.profiles.collectAsState()
     val proxyNodes by repository.proxyNodes.collectAsState()
+    val globalBookmarks by repository.globalBookmarks.collectAsState()
     val prereqState by prerequisiteMonitor.state.collectAsState()
 
     val isCreateMode = initialProfile == null
@@ -209,6 +214,7 @@ fun ProfileEditorScreen(
     var showProxyLibrarySheet by remember { mutableStateOf(false) }
     var showProxyNodePickerSheet by remember { mutableStateOf(false) }
     var showPrerequisiteSheet by remember { mutableStateOf(false) }
+    var showBookmarkSheet by remember { mutableStateOf(false) }
 
     var testingProxy by remember { mutableStateOf(false) }
     var proxyTestOk by remember { mutableStateOf<Boolean?>(null) }
@@ -568,12 +574,15 @@ fun ProfileEditorScreen(
                                     InsetDivider()
                                     InsetSegmentedRow(
                                         label = "操作系统",
+                                        subtitle = if (fp.zeroJsHookMode) "强风控禁跨内核" else null,
                                         options = listOf(
                                             OsType.ANDROID to "Android",
                                             OsType.IOS to "iOS 模拟"
                                         ),
                                         selected = fp.osType,
+                                        disabledValues = if (fp.zeroJsHookMode) setOf(OsType.IOS) else emptySet(),
                                         onSelect = { newOs ->
+                                            if (fp.zeroJsHookMode && newOs == OsType.IOS) return@InsetSegmentedRow
                                             val fallbackTpl = if (newOs == OsType.ANDROID) {
                                                 DeviceTemplates.allDevices.first { it.osType == OsType.ANDROID }
                                             } else {
@@ -1571,7 +1580,26 @@ fun ProfileEditorScreen(
                                         title = "强风控纯净模式",
                                         subtitle = if (fp.zeroJsHookMode) "零JS注入 · 过CF推荐" else "启用JS防关联噪点",
                                         checked = fp.zeroJsHookMode,
-                                        onCheckedChange = { draft = draft.copy(fingerprint = fp.copy(zeroJsHookMode = it)) }
+                                        onCheckedChange = { enabled ->
+                                            if (enabled) {
+                                                var nextFp = fp
+                                                val switchedFromIos = fp.osType == OsType.IOS ||
+                                                    (!DeviceTemplates.isFirefoxNativeConsistent(fp) && fp.userAgent.contains("iPhone", ignoreCase = true))
+                                                if (switchedFromIos) {
+                                                    val androidDev = DeviceTemplates.randomAndroidDevice()
+                                                    nextFp = DeviceTemplates.applyTemplate(nextFp, androidDev, regenerateSeed = false)
+                                                }
+                                                if (nextFp.canvasMode == SpoofMode.BLOCK) {
+                                                    nextFp = nextFp.copy(canvasMode = SpoofMode.NOISE)
+                                                }
+                                                draft = draft.copy(fingerprint = nextFp.copy(zeroJsHookMode = true))
+                                                if (switchedFromIos) {
+                                                    Toast.makeText(context, "纯净模式已切回安卓同源", Toast.LENGTH_SHORT).show()
+                                                }
+                                            } else {
+                                                draft = draft.copy(fingerprint = fp.copy(zeroJsHookMode = false))
+                                            }
+                                        }
                                     )
                                     AnimatedVisibility(visible = fp.zeroJsHookMode) {
                                         Column {
@@ -1590,7 +1618,7 @@ fun ProfileEditorScreen(
                                                 ) {
                                                     DiamondDot(color = DiamondEmerald, size = 5.dp)
                                                     Text(
-                                                        text = "仅C++原生防护",
+                                                        text = "C++ 原生防关联",
                                                         color = DiamondEmeraldText,
                                                         fontSize = 11.5.sp,
                                                         fontWeight = FontWeight.Medium
@@ -1848,36 +1876,61 @@ fun ProfileEditorScreen(
 
                             // Card 2: Rendering & Media
                             Column {
-                                SwissGroupHeader("渲染与媒体")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 4.dp, end = 2.dp, bottom = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "渲染与媒体",
+                                        color = InkTertiary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        letterSpacing = 0.2.sp
+                                    )
+                                    if (fp.zeroJsHookMode) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            DiamondDot(color = DiamondEmerald, size = 4.5.dp)
+                                            Text(
+                                                text = "5项原生 · 4项仅JS",
+                                                color = DiamondEmeraldText,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = "全量生效",
+                                            color = InkTertiary,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
                                 SwissCard {
-                                    val pureModeNote = if (fp.zeroJsHookMode) "纯净模式已跳过JS" else null
-                                    InsetSegmentedRow(
-                                        label = "Canvas",
-                                        subtitle = pureModeNote,
-                                        options = listOf(
-                                            SpoofMode.NOISE to "噪点",
-                                            SpoofMode.REAL to "真实",
-                                            SpoofMode.BLOCK to "屏蔽"
-                                        ),
-                                        selected = fp.canvasMode,
-                                        onSelect = { draft = draft.copy(fingerprint = fp.copy(canvasMode = it)) }
-                                    )
-                                    InsetDivider()
-                                    InsetSegmentedRow(
-                                        label = "WebGL 图像",
-                                        subtitle = pureModeNote,
-                                        options = listOf(SpoofMode.NOISE to "噪点", SpoofMode.REAL to "真实"),
-                                        selected = if (fp.webglImageMode == SpoofMode.BLOCK) SpoofMode.NOISE else fp.webglImageMode,
-                                        onSelect = { draft = draft.copy(fingerprint = fp.copy(webglImageMode = it)) }
-                                    )
-                                    InsetDivider()
+                                    // Tier 1: 3 Full C++ Native items
+                                    val webglMetaSummary = when (fp.webglMetadataMode) {
+                                        WebGlMetaMode.REAL -> "跟随真机硬件"
+                                        WebGlMetaMode.CUSTOM -> "${fp.webglVendor} · ${fp.webglRenderer}"
+                                        WebGlMetaMode.DISABLED -> "已关闭 WebGL"
+                                    }
                                     InsetSegmentedRow(
                                         label = "WebGL 元数据",
-                                        subtitle = when (fp.webglMetadataMode) {
-                                            WebGlMetaMode.REAL -> "跟随真机硬件"
-                                            WebGlMetaMode.CUSTOM -> "${fp.webglVendor} · ${fp.webglRenderer}"
-                                            WebGlMetaMode.DISABLED -> "已关闭 WebGL"
-                                        },
+                                        subtitle = if (fp.zeroJsHookMode) null else webglMetaSummary,
+                                        subtitleContent = if (fp.zeroJsHookMode) {
+                                            {
+                                                TierDotSubtitle(
+                                                    dotColor = DiamondEmerald,
+                                                    textColor = DiamondEmeraldText,
+                                                    text = "原生 · $webglMetaSummary"
+                                                )
+                                            }
+                                        } else null,
                                         options = listOf(
                                             WebGlMetaMode.REAL to "真实",
                                             WebGlMetaMode.CUSTOM to "机型GPU",
@@ -1907,6 +1960,15 @@ fun ProfileEditorScreen(
                                     InsetDivider()
                                     InsetSegmentedRow(
                                         label = "WebGPU",
+                                        subtitleContent = if (fp.zeroJsHookMode) {
+                                            {
+                                                TierDotSubtitle(
+                                                    dotColor = DiamondEmerald,
+                                                    textColor = DiamondEmeraldText,
+                                                    text = "原生生效"
+                                                )
+                                            }
+                                        } else null,
                                         options = listOf(
                                             WebGpuMode.MATCH_WEBGL to "随WebGL",
                                             WebGpuMode.REAL to "真实",
@@ -1917,39 +1979,16 @@ fun ProfileEditorScreen(
                                     )
                                     InsetDivider()
                                     InsetSegmentedRow(
-                                        label = "AudioContext",
-                                        subtitle = pureModeNote,
-                                        options = listOf(SpoofMode.NOISE to "噪点", SpoofMode.REAL to "真实"),
-                                        selected = if (fp.audioMode == SpoofMode.BLOCK) SpoofMode.NOISE else fp.audioMode,
-                                        onSelect = { draft = draft.copy(fingerprint = fp.copy(audioMode = it)) }
-                                    )
-                                    InsetDivider()
-                                    InsetSegmentedRow(
-                                        label = "ClientRects",
-                                        subtitle = pureModeNote,
-                                        options = listOf(SpoofMode.NOISE to "噪点", SpoofMode.REAL to "真实"),
-                                        selected = if (fp.clientRectsMode == SpoofMode.BLOCK) SpoofMode.NOISE else fp.clientRectsMode,
-                                        onSelect = { draft = draft.copy(fingerprint = fp.copy(clientRectsMode = it)) }
-                                    )
-                                    InsetDivider()
-                                    InsetSegmentedRow(
-                                        label = "SpeechVoices",
-                                        subtitle = pureModeNote,
-                                        options = listOf(SpoofMode.NOISE to "噪点", SpoofMode.REAL to "真实"),
-                                        selected = if (fp.speechVoicesMode == SpoofMode.BLOCK) SpoofMode.NOISE else fp.speechVoicesMode,
-                                        onSelect = { draft = draft.copy(fingerprint = fp.copy(speechVoicesMode = it)) }
-                                    )
-                                    InsetDivider()
-                                    InsetSegmentedRow(
-                                        label = "媒体设备",
-                                        subtitle = pureModeNote,
-                                        options = listOf(SpoofMode.NOISE to "噪点", SpoofMode.REAL to "真实"),
-                                        selected = if (fp.mediaDevicesMode == SpoofMode.BLOCK) SpoofMode.NOISE else fp.mediaDevicesMode,
-                                        onSelect = { draft = draft.copy(fingerprint = fp.copy(mediaDevicesMode = it)) }
-                                    )
-                                    InsetDivider()
-                                    InsetSegmentedRow(
                                         label = "字体",
+                                        subtitleContent = if (fp.zeroJsHookMode) {
+                                            {
+                                                TierDotSubtitle(
+                                                    dotColor = DiamondEmerald,
+                                                    textColor = DiamondEmeraldText,
+                                                    text = "原生 · 拦OEM度量"
+                                                )
+                                            }
+                                        } else null,
                                         options = listOf(
                                             SpoofMode.NOISE to "防指纹",
                                             SpoofMode.REAL to "真实",
@@ -1971,6 +2010,142 @@ fun ProfileEditorScreen(
                                                 minLines = 2
                                             )
                                         }
+                                    }
+
+                                    // Tier 2: 2 Partial C++ Native items
+                                    InsetDivider()
+                                    InsetSegmentedRow(
+                                        label = "WebGL 图像",
+                                        subtitleContent = if (fp.zeroJsHookMode) {
+                                            {
+                                                TierDotSubtitle(
+                                                    dotColor = DiamondAmber,
+                                                    textColor = DiamondAmberText,
+                                                    text = "仅MSAA · 像素需JS"
+                                                )
+                                            }
+                                        } else null,
+                                        options = listOf(SpoofMode.NOISE to "噪点", SpoofMode.REAL to "真实"),
+                                        selected = if (fp.webglImageMode == SpoofMode.BLOCK) SpoofMode.NOISE else fp.webglImageMode,
+                                        onSelect = { draft = draft.copy(fingerprint = fp.copy(webglImageMode = it)) }
+                                    )
+                                    InsetDivider()
+                                    InsetSegmentedRow(
+                                        label = "AudioContext",
+                                        subtitleContent = if (fp.zeroJsHookMode) {
+                                            {
+                                                TierDotSubtitle(
+                                                    dotColor = DiamondAmber,
+                                                    textColor = DiamondAmberText,
+                                                    text = "仅采样率 · 波形需JS"
+                                                )
+                                            }
+                                        } else null,
+                                        options = listOf(SpoofMode.NOISE to "噪点", SpoofMode.REAL to "真实"),
+                                        selected = if (fp.audioMode == SpoofMode.BLOCK) SpoofMode.NOISE else fp.audioMode,
+                                        onSelect = { draft = draft.copy(fingerprint = fp.copy(audioMode = it)) }
+                                    )
+
+                                    // Tier 3: 4 Pure-Mode Inactive (JS-only) items
+                                    if (fp.zeroJsHookMode) {
+                                        HorizontalDivider(thickness = 0.6.dp, color = SwissLine)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(Color(0xFFF5F5F7))
+                                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Lock,
+                                                    contentDescription = null,
+                                                    tint = InkTertiary,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text(
+                                                    text = "纯净未启用",
+                                                    color = InkTertiary,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                            Text(
+                                                text = "仅JS生效",
+                                                color = Color(0xFFA3A3A3),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                        HorizontalDivider(thickness = 0.6.dp, color = SwissLineSoft)
+                                    } else {
+                                        InsetDivider()
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(if (fp.zeroJsHookMode) Alabaster else PaperWhite)
+                                    ) {
+                                        InsetSegmentedRow(
+                                            label = "Canvas",
+                                            subtitle = if (fp.zeroJsHookMode) "像素噪点需JS" else null,
+                                            enabled = !fp.zeroJsHookMode,
+                                            options = listOf(
+                                                SpoofMode.NOISE to "噪点",
+                                                SpoofMode.REAL to "真实",
+                                                SpoofMode.BLOCK to "屏蔽"
+                                            ),
+                                            selected = fp.canvasMode,
+                                            onSelect = {
+                                                if (!fp.zeroJsHookMode) {
+                                                    draft = draft.copy(fingerprint = fp.copy(canvasMode = it))
+                                                }
+                                            }
+                                        )
+                                        InsetDivider()
+                                        InsetSegmentedRow(
+                                            label = "ClientRects",
+                                            subtitle = if (fp.zeroJsHookMode) "随视口与字体" else null,
+                                            enabled = !fp.zeroJsHookMode,
+                                            options = listOf(SpoofMode.NOISE to "噪点", SpoofMode.REAL to "真实"),
+                                            selected = if (fp.clientRectsMode == SpoofMode.BLOCK) SpoofMode.NOISE else fp.clientRectsMode,
+                                            onSelect = {
+                                                if (!fp.zeroJsHookMode) {
+                                                    draft = draft.copy(fingerprint = fp.copy(clientRectsMode = it))
+                                                }
+                                            }
+                                        )
+                                        InsetDivider()
+                                        InsetSegmentedRow(
+                                            label = "SpeechVoices",
+                                            subtitle = if (fp.zeroJsHookMode) "纯净跳过JS" else null,
+                                            enabled = !fp.zeroJsHookMode,
+                                            options = listOf(SpoofMode.NOISE to "噪点", SpoofMode.REAL to "真实"),
+                                            selected = if (fp.speechVoicesMode == SpoofMode.BLOCK) SpoofMode.NOISE else fp.speechVoicesMode,
+                                            onSelect = {
+                                                if (!fp.zeroJsHookMode) {
+                                                    draft = draft.copy(fingerprint = fp.copy(speechVoicesMode = it))
+                                                }
+                                            }
+                                        )
+                                        InsetDivider()
+                                        InsetSegmentedRow(
+                                            label = "媒体设备",
+                                            subtitle = if (fp.zeroJsHookMode) "保持原生空ID" else null,
+                                            enabled = !fp.zeroJsHookMode,
+                                            options = listOf(SpoofMode.NOISE to "噪点", SpoofMode.REAL to "真实"),
+                                            selected = if (fp.mediaDevicesMode == SpoofMode.BLOCK) SpoofMode.NOISE else fp.mediaDevicesMode,
+                                            onSelect = {
+                                                if (!fp.zeroJsHookMode) {
+                                                    draft = draft.copy(fingerprint = fp.copy(mediaDevicesMode = it))
+                                                }
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -2410,27 +2585,84 @@ fun ProfileEditorScreen(
                                 SwissCard {
                                     InsetSwitchRow(
                                         title = "禁止保存密码",
+                                        subtitle = "关闭后支持保存填充",
                                         checked = prefs.forbidSavePassword,
                                         onCheckedChange = { draft = draft.copy(preferences = prefs.copy(forbidSavePassword = it)) }
                                     )
                                     InsetDivider()
                                     InsetSwitchRow(
                                         title = "保留标签页",
+                                        subtitle = "重启恢复上次标签",
                                         checked = prefs.keepTabsOnClose,
                                         onCheckedChange = { draft = draft.copy(preferences = prefs.copy(keepTabsOnClose = it)) }
                                     )
                                     InsetDivider()
                                     InsetSwitchRow(
                                         title = "记录浏览历史",
+                                        subtitle = "保存历史与地址联想",
                                         checked = prefs.saveHistory,
                                         onCheckedChange = { draft = draft.copy(preferences = prefs.copy(saveHistory = it)) }
                                     )
                                     InsetDivider()
                                     InsetSwitchRow(
                                         title = "加载自定义书签",
+                                        subtitle = "起始页与地址栏加载",
                                         checked = prefs.enableBookmarks,
                                         onCheckedChange = { draft = draft.copy(preferences = prefs.copy(enableBookmarks = it)) }
                                     )
+                                    AnimatedVisibility(visible = prefs.enableBookmarks) {
+                                        Column {
+                                            InsetDivider()
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { showBookmarkSheet = true }
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .padding(end = 10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "管理自定义书签",
+                                                        color = InkPrimary,
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "窗口 ${draft.customBookmarks.size} · 全局 ${globalBookmarks.size}",
+                                                        color = InkTertiary,
+                                                        fontSize = 11.5.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "编辑",
+                                                        color = VertexSky,
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.ChevronRight,
+                                                        contentDescription = null,
+                                                        tint = VertexSky,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2479,7 +2711,9 @@ fun ProfileEditorScreen(
     if (showDeviceSheet) {
         DeviceModelPickerSheet(
             selectedTemplateId = draft.fingerprint.templateId,
+            pureModeEnabled = draft.fingerprint.zeroJsHookMode,
             onSelect = { tpl ->
+                if (draft.fingerprint.zeroJsHookMode && !DeviceTemplates.isAllowedInStrictMode(tpl)) return@DeviceModelPickerSheet
                 draft = draft.copy(
                     fingerprint = DeviceTemplates.applyTemplate(draft.fingerprint, tpl, regenerateSeed = false)
                 )
@@ -2594,6 +2828,22 @@ fun ProfileEditorScreen(
             onDismiss = { showDisplayLangSheet = false }
         )
     }
+
+    if (showBookmarkSheet) {
+        BookmarkManagerSheet(
+            profileBookmarks = draft.customBookmarks,
+            globalBookmarks = globalBookmarks,
+            bookmarksEnabled = draft.preferences.enableBookmarks,
+            allowEditGlobal = true,
+            onUpdateProfileBookmarks = { updated ->
+                draft = draft.copy(customBookmarks = updated)
+            },
+            onUpdateGlobalBookmarks = { updated ->
+                repository.saveGlobalBookmarks(updated)
+            },
+            onDismiss = { showBookmarkSheet = false }
+        )
+    }
 }
 
 /**
@@ -2694,7 +2944,7 @@ private fun RoxySummaryCard(
                         WebGlMetaMode.DISABLED -> "已禁用"
                         WebGlMetaMode.CUSTOM -> fp.webglRenderer.take(12)
                     }
-                    val canvasGlSummary = if (fp.zeroJsHookMode) "纯净跳过" else "${fp.canvasMode.label.take(2)} · ${fp.webglImageMode.label.take(2)}"
+                    val canvasGlSummary = if (fp.zeroJsHookMode) "原生防关联" else "${fp.canvasMode.label.take(2)} · ${fp.webglImageMode.label.take(2)}"
                     SummaryPairRow("GPU", gpuSummary, "Canvas/GL", canvasGlSummary)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -2762,5 +3012,27 @@ private fun SummaryPairRow(
             Text(k2, color = InkTertiary, fontSize = 12.sp)
             Text(v2, color = InkPrimary, fontFamily = AtelierMonoFamily, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+@Composable
+private fun TierDotSubtitle(
+    dotColor: Color,
+    textColor: Color,
+    text: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        DiamondDot(color = dotColor, size = 4.5.dp)
+        Text(
+            text = text,
+            color = textColor,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

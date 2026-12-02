@@ -305,16 +305,23 @@ class StressEngineTest {
 
             val ver = DeviceTemplates.FIREFOX_ENGINE_VERSION
             assertTrue("${tpl.id} must default to zeroJsHookMode", fp.zeroJsHookMode)
-            assertTrue("${tpl.id} yaml must enable C++ FPP randomization", yaml.contains("privacy.fingerprintingProtection: true"))
+            assertTrue("${tpl.id} yaml must disable ephemeral RAM-key FPP for restart stability", yaml.contains("privacy.fingerprintingProtection: false"))
+            assertTrue("${tpl.id} yaml must clear FPP overrides", yaml.contains("privacy.fingerprintingProtection.overrides: \"\""))
             assertTrue("${tpl.id} yaml must align appVersion to Android 10", yaml.contains("general.appversion.override: \"5.0 (Android 10)\""))
-            assertTrue("${tpl.id} yaml must enforce C++ font whitelist", yaml.contains("font.system.whitelist:"))
-            assertTrue("${tpl.id} yaml must allow whitelisted fonts via CSS", yaml.contains("layout.css.font-visibility.standard: 3"))
+            assertTrue("${tpl.id} yaml must keep empty font.system.whitelist for src:local()", yaml.contains("font.system.whitelist: \"\""))
+            assertTrue("${tpl.id} yaml must enforce Base=1 font-visibility", yaml.contains("layout.css.font-visibility: 1"))
+            assertTrue("${tpl.id} yaml must force Roboto sans-serif on x-western", yaml.contains("font.name.sans-serif.x-western: \"Roboto\""))
+            assertTrue("${tpl.id} yaml must force Roboto sans-serif on x-unicode", yaml.contains("font.name.sans-serif.x-unicode: \"Roboto\""))
+            assertTrue("${tpl.id} yaml must emit monospace & minimum-size prefs", yaml.contains("font.size.monospace.x-unicode:") && yaml.contains("font.minimum-size.x-unicode:"))
+            assertTrue("${tpl.id} yaml must preserve Fenix-authentic tr-TR accept_languages", yaml.contains("intl.accept_languages: \"tr-TR, tr, en-US\""))
+            assertTrue("${tpl.id} yaml must use bundled tr canonical locale", yaml.contains("intl.locale.requested: \"tr\""))
             assertTrue("${tpl.id} yaml must enable WebRTC proxy_only", yaml.contains("media.peerconnection.ice.proxy_only: true"))
             assertTrue("${tpl.id} yaml must keep REAL GPU by default", yaml.contains("webgl.override-unmasked-vendor: \"\""))
             assertTrue("${tpl.id} yaml must keep REAL renderer by default", yaml.contains("webgl.override-unmasked-renderer: \"\""))
             assertTrue("${tpl.id} yaml must disable non-standard Firefox battery API", yaml.contains("dom.battery.enabled: false"))
             assertTrue("${tpl.id} yaml must use frozen Android 10 Firefox $ver UA", yaml.contains("Android 10; Mobile; rv:$ver) Gecko/$ver Firefox/$ver"))
             assertTrue("${tpl.id} userJs must clear stale unmasked renderer", userJs.contains("user_pref(\"webgl.override-unmasked-renderer\", \"\");"))
+            assertTrue("${tpl.id} userJs must clear stale FPP flag", userJs.contains("user_pref(\"privacy.fingerprintingProtection\", false);"))
         }
 
         // Verify 200 batch-generated profiles have zero seed/session collision & clean JSON backup round-trip
