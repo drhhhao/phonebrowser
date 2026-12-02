@@ -7,7 +7,19 @@
 
 ## [Unreleased]
 
+---
+
+## [1.1.0] - 2026-12-02
+
 ### Added
+- **浏览器起始页搜索框、AI 官网图标体系、登录态智能直达与地址栏全选优化**：
+  - **起始页中心搜索框与下拉联想抽屉**：在 `BrowserActivity.kt` 起始页 `PhoneBrowser` 标题下方新增 `48dp` 全圆搜索输入框（带当前搜索引擎微标），点击顺滑向下展开圆润下拉联想抽屉（适配软键盘高度、支持背板点击与上滑收起）；点击底部地址栏进入搜索抽屉时通过 `TextFieldValue` 自动全选当前网址（浅蓝高亮，首字输入直接覆盖且不误触发历史筛选）；
+  - **默认 8 席 AI/主流官网图标 + 全端统一图标组件**：默认快捷访问升级为 `ChatGPT / Grok / Claude / Gemini / Google / Perplexity / DeepSeek / YouTube`，内置 13 套高清矢量图标（`ic_site_*.xml`）与 `SiteBrandIcon.kt`，统一覆盖起始页网格（支持右上角 `+ 添加` 与自定义后末尾虚线 `添加` 格）、下拉搜索浮层、多标签页切换网格及书签抽屉（含输入网址实时匹配预览）；
+  - **零泄漏代理 Favicon 抓取与隔离缓存**：在 `background.js` 新增 `FETCH_FAVICON`（经 Gecko 当前环境代理栈抓取并原生光栅化为 `64×64` PNG，拦截局域网/本机地址），通过 `ProfileFaviconCache.kt` 按环境目录 `profile_browser_data/<profileId>/favicons/` 物理隔离落盘；
+  - **三层登录态智能直达**：新增纯逻辑引擎 `QuickAccessEngine.kt` 及单元测试 `QuickAccessEngineTest.kt`、`ProfileFaviconCacheTest.kt`，结合应用工作台直达 URL、优先切换已打开同站标签页（严格隔离 `gemini.google.com` 与 `google.com` 等多应用子域），以及 `background.js` `GET_COOKIE_SUMMARY` 识别有效登录 Cookie 后优先回跳登录态站内页（自动过滤登录/验证页并保护自定义深链书签）。
+- **GitHub Releases 应用内更新检查与安全安装**：
+  - 新增主进程 `AppUpdateManager.kt`、`AppUpdateModels.kt`、`AppUpdateParser.kt` 及单元测试 `AppUpdateParserTest.kt`，对接 `drhhhao/phonebrowser` GitHub Releases 自动检查新版本、下载 APK 并校验 SHA-256；
+  - 新增 `AppUpdateSheet.kt`、`MonitorScreen.kt` 检查更新入口、`AndroidManifest.xml` 作用域 `FileProvider`（`res/xml/file_paths.xml`）与 `REQUEST_INSTALL_PACKAGES` 权限适配（严格仅在主进程初始化，绝不触碰 `:browser*` 子进程）。
 - **GitHub Actions CI 与自动签名发版流水线**：
   - 新增 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)（`main` 分支 push / PR 自动执行敏感文件拦截、全量单元测试、Debug APK 构建与产物归档）；
   - 新增 [`.github/workflows/release.yml`](.github/workflows/release.yml)（推送 `v*` SemVer 标签或手动 `workflow_dispatch` 自动运行单测门禁、注入 GitHub Secrets Release 签名构建 `arm64-v8a` APK、`apksigner` 验签、生成 `SHA256SUMS.txt` 并发布 GitHub Release）；
