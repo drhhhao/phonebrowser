@@ -1,0 +1,2627 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PhoneBrowser 起始页 · 搜索浮层 · 标签与书签 视觉打板</title>
+<style>
+  @font-face {
+    font-family: 'AtelierSerif';
+    src: local('Noto Serif Bold'), url('file:///C:/Windows/Fonts/NotoSerif-Bold.ttf');
+    font-weight: 700;
+  }
+  @font-face {
+    font-family: 'AtelierSerifSC';
+    src: url('file:///C:/Windows/Fonts/NotoSerifSC-VF.ttf');
+    font-weight: 400 800;
+  }
+  @font-face {
+    font-family: 'AtelierSans';
+    src: url('file:///C:/Windows/Fonts/NotoSansSC-VF.ttf');
+    font-weight: 300 800;
+  }
+  @font-face {
+    font-family: 'AtelierMono';
+    src: url('file:///C:/Windows/Fonts/CascadiaMono.ttf');
+    font-weight: 400 700;
+  }
+
+  :root {
+    /* Atelier Vertex · Quiet Luxury Daylight Tokens */
+    --paper: #FFFFFF;
+    --alabaster: #FAFAFA;
+    --warm-sand: #F6F4F0;
+    --warm-mist: #F3F1ED;
+    --tab-bg: #F6F6F7;
+    --board-bg: #F2F2EF;
+
+    --ink: #171717;
+    --ink2: #525252;
+    --ink3: #8C8C8C;
+    --line: #E8E8E8;
+    --line-soft: #F1F1F1;
+    --crosshair: #BDBDBD;
+
+    --sky: #2563EB;
+    --sky-soft: rgba(37, 99, 235, 0.088);
+    --sky-border: rgba(37, 99, 235, 0.22);
+
+    --emerald: #10B981;
+    --emerald-soft: rgba(16, 185, 129, 0.105);
+    --emerald-border: rgba(16, 185, 129, 0.26);
+    --emerald-text: #047857;
+
+    --amber: #EA580C;
+    --amber-soft: rgba(234, 88, 12, 0.10);
+    --amber-text: #B45309;
+
+    --rose: #E11D48;
+    --rose-soft: #FFF4F5;
+    --rose-border: #FECDD3;
+
+    --violet: #7C3AED;
+    --seg-bg: #F3F3F5;
+
+    --serif: 'AtelierSerif', 'AtelierSerifSC', 'Georgia', serif;
+    --sans: 'AtelierSans', 'Segoe UI', sans-serif;
+    --mono: 'AtelierMono', 'Consolas', monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background: var(--board-bg);
+    font-family: var(--sans);
+    color: var(--ink);
+    overflow: hidden;
+  }
+
+  /* ===== EXHIBITION BOARD ===== */
+  .board {
+    width: 1764px;
+    padding: 32px 48px 36px;
+    background: var(--board-bg);
+    display: none;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .board.active {
+    display: flex;
+  }
+
+  .board-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-bottom: 15px;
+    border-bottom: 1px solid #E0E0DC;
+    position: relative;
+  }
+  .board-header::before, .board-header::after {
+    content: '+';
+    position: absolute;
+    bottom: -9px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: #B4B4B0;
+    line-height: 1;
+  }
+  .board-header::before { left: -3px; }
+  .board-header::after { right: -3px; }
+
+  .bh-kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 1.4px;
+    color: var(--ink3);
+    text-transform: uppercase;
+    margin-bottom: 5px;
+  }
+  .bh-title {
+    font-family: var(--serif);
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .bh-num {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 700;
+    background: var(--ink);
+    color: #FFF;
+    padding: 3px 8px;
+    border-radius: 6px;
+    letter-spacing: 0.4px;
+  }
+  .bh-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .bh-pill {
+    font-size: 12px;
+    color: var(--ink2);
+    background: #FFFFFF;
+    border: 1px solid #E2E2DE;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+  .bh-pill.accent {
+    color: var(--sky);
+    background: rgba(37, 99, 235, 0.06);
+    border-color: var(--sky-border);
+  }
+
+  .phones-row {
+    display: flex;
+    gap: 36px;
+    align-items: flex-start;
+  }
+
+  .phone-col {
+    width: 390px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    flex-shrink: 0;
+  }
+
+  .phone-caption {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0 3px;
+  }
+  .pc-main {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .pc-badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--ink2);
+    background: #E4E4E0;
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  .pc-badge.old {
+    background: #EBEAE6;
+    color: #737373;
+  }
+  .pc-badge.accent {
+    background: var(--sky-soft);
+    color: var(--sky);
+    border: 1px solid var(--sky-border);
+  }
+  .pc-badge.emerald {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+    border: 1px solid var(--emerald-border);
+  }
+  .pc-sub {
+    font-size: 11.5px;
+    color: var(--ink3);
+    font-weight: 500;
+  }
+
+  .col-note {
+    background: #FFFFFF;
+    border: 1px solid #E4E4E0;
+    border-radius: 12px;
+    padding: 9px 12px;
+    font-size: 11.5px;
+    color: var(--ink2);
+    line-height: 1.5;
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+  }
+  .col-note strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .col-note .cn-dot {
+    width: 6px;
+    height: 6px;
+    transform: rotate(45deg);
+    background: var(--ink);
+    margin-top: 5px;
+    flex-shrink: 0;
+  }
+  .col-note .cn-dot.sky { background: var(--sky); }
+  .col-note .cn-dot.emerald { background: var(--emerald); }
+  .col-note .cn-dot.muted { background: #A3A3A3; }
+
+  /* ===== PHONE HARDWARE SHELL (390 x 854) ===== */
+  .phone {
+    width: 390px;
+    height: 854px;
+    background: var(--paper);
+    border-radius: 36px;
+    border: 3px solid #1E1E20;
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.06),
+      0 22px 46px -18px rgba(0, 0, 0, 0.16),
+      0 4px 12px -4px rgba(0, 0, 0, 0.06);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Android Status Bar */
+  .status-bar {
+    height: 36px;
+    padding: 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    position: relative;
+    background: transparent;
+    z-index: 30;
+  }
+  .sb-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sb-time {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: 0.2px;
+  }
+  .sb-camera {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #1C1C1E;
+    position: absolute;
+    left: 50%;
+    top: 12px;
+    transform: translateX(-50%);
+  }
+  .sb-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--ink);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .sb-vpn {
+    font-size: 8.5px;
+    font-weight: 700;
+    border: 1.2px solid var(--ink);
+    border-radius: 3px;
+    padding: 0 3px;
+    line-height: 1.3;
+    letter-spacing: 0.2px;
+  }
+
+  .gesture-bar {
+    position: absolute;
+    bottom: 7px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 108px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(23, 23, 23, 0.20);
+    z-index: 90;
+  }
+
+  .screen-body {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+  }
+
+  /* ===== SHARED PRIMITIVES ===== */
+  .diamond {
+    display: inline-block;
+    width: 5.5px;
+    height: 5.5px;
+    transform: rotate(45deg);
+    flex-shrink: 0;
+  }
+  .diamond.xs { width: 4.5px; height: 4.5px; }
+  .diamond.emerald { background: var(--emerald); }
+  .diamond.sky { background: var(--sky); }
+  .diamond.amber { background: var(--amber); }
+  .diamond.violet { background: var(--violet); }
+  .diamond.ink { background: var(--ink); }
+  .diamond.muted { background: var(--ink3); }
+
+  /* US Flag SVG Badge */
+  .flag-svg {
+    width: 16px;
+    height: 11px;
+    border-radius: 2px;
+    overflow: hidden;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14);
+    display: inline-block;
+    vertical-align: middle;
+  }
+  .flag-svg.sm {
+    width: 14px;
+    height: 10px;
+  }
+
+  /* Crosshair Frame */
+  .crosshair-wrap {
+    position: relative;
+    width: 100%;
+  }
+  .ch {
+    position: absolute;
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1;
+    color: var(--crosshair);
+    pointer-events: none;
+    user-select: none;
+    z-index: 5;
+  }
+  .ch.tl { top: -7px; left: -5px; }
+  .ch.tr { top: -7px; right: -5px; }
+  .ch.bl { bottom: -7px; left: -5px; }
+  .ch.br { bottom: -7px; right: -5px; }
+
+  .swiss-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: 0 4px 16px -6px rgba(23, 23, 23, 0.06);
+  }
+
+  .inset-divider {
+    height: 1px;
+    background: var(--line-soft);
+    width: 100%;
+  }
+
+  /* ===== START PAGE STYLES ===== */
+  .start-scroll {
+    flex: 1;
+    padding: 14px 20px 118px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .start-scroll.compact {
+    padding-top: 12px;
+  }
+
+  .env-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 6.5px 14px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink);
+    max-width: 100%;
+  }
+  .env-pill .mono {
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .env-pill .sep {
+    color: #C4C4C4;
+  }
+
+  .wordmark {
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 31px;
+    letter-spacing: -0.6px;
+    color: var(--ink);
+    line-height: 1.15;
+  }
+
+  .old-subtitle {
+    margin-top: 6px;
+    font-size: 12.5px;
+    color: var(--ink3);
+    letter-spacing: 0.8px;
+  }
+
+  /* New Center Search Pill on Start Page */
+  .hero-search {
+    width: 100%;
+    height: 48px;
+    margin-top: 18px;
+    background: var(--paper);
+    border: 1px solid #DFDFDF;
+    border-radius: 999px;
+    padding: 0 8px 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-shadow:
+      0 2px 6px -2px rgba(23, 23, 23, 0.04),
+      0 8px 22px -12px rgba(23, 23, 23, 0.08);
+    position: relative;
+  }
+  .hero-search-placeholder {
+    flex: 1;
+    font-size: 14px;
+    color: var(--ink3);
+    font-weight: 400;
+  }
+  .hero-search-engine {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink2);
+  }
+
+  /* Quick Access Matrix Card */
+  .matrix-card {
+    padding: 15px 15px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+  }
+  .matrix-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+  }
+  .matrix-kicker {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink3);
+  }
+  .matrix-add-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--sky);
+    background: var(--sky-soft);
+    border: 1px solid rgba(37, 99, 235, 0.14);
+    padding: 3px 9px 3px 7px;
+    border-radius: 999px;
+  }
+  .matrix-manage-link {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--sky);
+  }
+
+  .bm-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 13px 10px;
+  }
+  .bm-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .bm-tile {
+    width: 52px;
+    height: 52px;
+    border-radius: 15px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .bm-tile.old-tile {
+    border-radius: 14px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .bm-tile.old-tile .old-dot {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+  }
+  .bm-tile .login-pip {
+    position: absolute;
+    top: -2.5px;
+    right: -2.5px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--paper);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .bm-tile .login-pip::after {
+    content: '';
+    width: 5.5px;
+    height: 5.5px;
+    background: var(--emerald);
+    transform: rotate(45deg);
+    display: block;
+  }
+  .bm-tile.add-dashed {
+    background: #FCFCFB;
+    border: 1px dashed #D2D2CE;
+    color: var(--ink3);
+  }
+  .bm-label {
+    font-size: 11px;
+    color: var(--ink2);
+    max-width: 72px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+    line-height: 1.25;
+  }
+  .bm-label.muted {
+    color: var(--ink3);
+  }
+
+  .exit-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1px 2px 0;
+  }
+  .exit-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink2);
+  }
+  .exit-right {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  /* Old Screen Callout Tag */
+  .callout-tag {
+    position: absolute;
+    background: #FFF4F5;
+    border: 1px solid #FECDD3;
+    color: #BE123C;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    box-shadow: 0 4px 10px -4px rgba(225, 29, 72, 0.16);
+    z-index: 25;
+  }
+  .callout-dashed-box {
+    position: absolute;
+    border: 1.5px dashed rgba(225, 29, 72, 0.55);
+    border-radius: 10px;
+    pointer-events: none;
+    z-index: 22;
+  }
+
+  /* ===== BOTTOM FLOATING LIQUID GLASS BAR ===== */
+  .bottom-chrome {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 8px 14px 18px;
+    background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.88) 32%, rgba(255,255,255,0.97) 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    z-index: 40;
+  }
+  .address-capsule {
+    height: 46px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(23, 23, 23, 0.10);
+    box-shadow: 0 8px 22px -8px rgba(23, 23, 23, 0.12);
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+  }
+  .shield-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .addr-center {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-size: 13.5px;
+    color: var(--ink3);
+    overflow: hidden;
+    padding: 0 8px;
+  }
+  .addr-center.active-domain {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .addr-reload {
+    width: 34px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink2);
+  }
+  .toolbar-5 {
+    height: 36px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .tb-btn {
+    width: 34px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink);
+  }
+  .tb-btn.disabled {
+    color: #CCCCCC;
+  }
+  .tab-count-box {
+    width: 21px;
+    height: 21px;
+    border-radius: 6px;
+    border: 1.5px solid var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  /* ===== PULL-DOWN SEARCH SUGGESTION DRAWER (FIG 2) ===== */
+  .search-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(23, 23, 23, 0.16);
+    backdrop-filter: blur(5px);
+    z-index: 50;
+  }
+  .search-drawer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: rgba(255, 255, 255, 0.985);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0 0 28px 28px;
+    box-shadow: 0 24px 48px -12px rgba(23, 23, 23, 0.18);
+    padding: 8px 18px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    z-index: 60;
+  }
+  .sd-input-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sd-input-box {
+    flex: 1;
+    height: 44px;
+    border-radius: 999px;
+    background: var(--alabaster);
+    border: 1.3px solid var(--ink);
+    padding: 0 13px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sd-cursor {
+    display: inline-block;
+    width: 1.8px;
+    height: 16px;
+    background: var(--sky);
+    border-radius: 1px;
+    margin-right: 1px;
+  }
+  .sd-placeholder {
+    font-size: 13.5px;
+    color: var(--ink3);
+    display: flex;
+    align-items: center;
+  }
+  .sd-cancel {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--ink2);
+    padding: 4px 2px;
+  }
+  .sd-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+  }
+  .sd-section-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink3);
+  }
+  .sd-section-link {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--sky);
+  }
+  .sd-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .sd-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9.5px 13px;
+  }
+  .sd-row + .sd-row {
+    border-top: 1px solid var(--line-soft);
+  }
+  .sd-row.pressed {
+    background: #F7F7F5;
+  }
+  .site-icon-32 {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .site-icon-34 {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .site-icon-18 {
+    width: 19px;
+    height: 19px;
+    border-radius: 5.5px;
+    background: var(--alabaster);
+    border: 0.8px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .sd-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5px;
+  }
+  .sd-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sd-url {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--ink3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mini-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2.5px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .mini-badge.sky {
+    background: var(--sky-soft);
+    color: var(--sky);
+    border: 0.8px solid rgba(37, 99, 235, 0.16);
+  }
+  .mini-badge.emerald {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+    border: 0.8px solid rgba(16, 185, 129, 0.20);
+  }
+  .mini-badge.neutral {
+    background: var(--alabaster);
+    color: var(--ink3);
+    border: 0.8px solid var(--line);
+  }
+  .drawer-handle {
+    width: 36px;
+    height: 3.5px;
+    border-radius: 99px;
+    background: #DCDCD8;
+    margin: 2px auto 0;
+  }
+
+  /* ===== TAB GRID OVERLAY (BOARD 2 - PHONE 1) ===== */
+  .tab-grid-screen {
+    flex: 1;
+    background: var(--tab-bg);
+    display: flex;
+    flex-direction: column;
+  }
+  .tg-header {
+    padding: 10px 18px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .tg-prof {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .tg-prof-name {
+    font-family: var(--serif);
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tg-ip-pill {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 4.5px 10px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+  .tg-grid {
+    flex: 1;
+    padding: 4px 16px 16px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-auto-rows: 196px;
+    gap: 12px;
+    align-content: start;
+  }
+  .tab-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    box-shadow: 0 3px 10px -4px rgba(23, 23, 23, 0.06);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .tab-card.active {
+    border: 1.5px solid var(--sky);
+    box-shadow: 0 10px 24px -10px rgba(37, 99, 235, 0.22);
+  }
+  .tc-head {
+    padding: 8.5px 9px 7.5px 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tc-title {
+    flex: 1;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tc-close {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: rgba(23, 23, 23, 0.06);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink2);
+    flex-shrink: 0;
+  }
+  .tc-body {
+    flex: 1;
+    margin: 0 8px 8px;
+    border-radius: 12px;
+    background: var(--alabaster);
+    border: 0.7px solid var(--line-soft);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .tc-body.start-mini {
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+  }
+  .tc-host {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--ink3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tc-page-title {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink);
+    line-height: 1.38;
+    margin-top: 4px;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .tc-skeleton-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 4.5px;
+    margin-top: 6px;
+  }
+  .tc-skel {
+    height: 3.5px;
+    border-radius: 99px;
+    background: #EAEAE6;
+  }
+  .tc-bar {
+    width: 62%;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--line);
+  }
+  .tc-bar.active {
+    background: rgba(37, 99, 235, 0.24);
+  }
+  .mini-search-pill {
+    width: 78%;
+    height: 11px;
+    border-radius: 99px;
+    background: var(--paper);
+    border: 0.7px solid var(--line);
+  }
+  .mini-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 15px);
+    gap: 4px;
+  }
+  .mini-grid-cell {
+    width: 15px;
+    height: 15px;
+    border-radius: 4px;
+    background: var(--paper);
+    border: 0.7px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tg-bottom-bar {
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -6px 18px -8px rgba(23, 23, 23, 0.08);
+    padding: 13px 20px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .tg-add-circle {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink);
+  }
+  .tg-count {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .tg-done {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--sky);
+    padding: 2px 4px;
+  }
+
+  /* ===== BOOKMARK BOTTOM SHEET (BOARD 2 - PHONE 2 & 3) ===== */
+  .sheet-scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(23, 23, 23, 0.30);
+    z-index: 45;
+  }
+  .bottom-sheet {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: var(--paper);
+    border-radius: 28px 28px 0 0;
+    padding: 10px 20px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    z-index: 55;
+    box-shadow: 0 -16px 40px -10px rgba(23, 23, 23, 0.16);
+  }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 99px;
+    background: #DCDCD8;
+    margin: 0 auto 2px;
+  }
+  .sh-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sh-title-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .sh-title {
+    font-family: var(--serif);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .sh-sub {
+    font-size: 11.5px;
+    color: var(--ink3);
+    margin-top: 2px;
+  }
+  .sh-close {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink2);
+  }
+  .seg-ctrl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--seg-bg);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .seg-item {
+    height: 31px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink3);
+  }
+  .seg-item.active {
+    background: var(--paper);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 4px rgba(23, 23, 23, 0.08);
+  }
+  .bm-actions-row {
+    display: flex;
+    gap: 7px;
+  }
+  .btn-soft-sky {
+    flex: 1.15;
+    height: 34px;
+    border-radius: 11px;
+    background: var(--sky-soft);
+    border: 1px solid var(--sky-border);
+    color: var(--sky);
+    font-size: 11.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .btn-secondary {
+    flex: 1;
+    height: 34px;
+    border-radius: 11px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    font-size: 11.5px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .btn-secondary.active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+    font-weight: 600;
+  }
+  .btn-primary-sm {
+    height: 34px;
+    padding: 0 16px;
+    border-radius: 10px;
+    background: var(--ink);
+    color: var(--paper);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .add-form-card {
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .af-preview-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .af-preview-meta {
+    flex: 1;
+    min-width: 0;
+  }
+  .af-preview-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .af-preview-sub {
+    font-size: 10.5px;
+    color: var(--emerald-text);
+    font-weight: 500;
+  }
+  .field-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .field-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink3);
+  }
+  .field-input {
+    height: 35px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    font-size: 12.5px;
+    color: var(--ink);
+  }
+  .field-input.focused {
+    border-color: var(--ink);
+  }
+  .field-input.mono {
+    font-family: var(--mono);
+    font-size: 11.5px;
+  }
+
+  /* Blurred Web Page Behind Sheet */
+  .web-backdrop-page {
+    padding: 14px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .wb-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .wb-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .wb-msg {
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px;
+    font-size: 12px;
+    color: var(--ink2);
+    line-height: 1.5;
+  }
+
+  /* ===== RIGHT SIDE ICON SPEC PANEL (BOARD 2 - COL 4) ===== */
+  .spec-col {
+    width: 390px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    flex-shrink: 0;
+  }
+  .spec-panel {
+    height: 854px;
+    background: var(--paper);
+    border: 1px solid #DFDFDB;
+    border-radius: 26px;
+    padding: 20px 20px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-shadow: 0 12px 30px -16px rgba(23, 23, 23, 0.10);
+  }
+  .sp-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .sp-title {
+    font-family: var(--serif);
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .sp-tag {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--ink3);
+  }
+  .icon-showcase-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px 10px;
+  }
+  .is-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+  }
+  .is-box {
+    width: 66px;
+    height: 66px;
+    border-radius: 17px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .is-name {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .is-hex {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--ink3);
+  }
+
+  .ext-icons-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+  .ext-box {
+    width: 56px;
+    height: 56px;
+    border-radius: 15px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ext-box.fallback {
+    background: var(--warm-sand);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+    font-family: var(--serif);
+  }
+
+  .size-scale-card {
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  .ss-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+  }
+  .ss-meta {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--ink3);
+    text-align: center;
+    line-height: 1.3;
+  }
+  .ss-meta strong {
+    display: block;
+    font-family: var(--sans);
+    font-size: 10.5px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .rule-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .rule-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    background: var(--alabaster);
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    font-size: 11px;
+  }
+  .rule-item .ri-l {
+    color: var(--ink2);
+    font-weight: 500;
+  }
+  .rule-item .ri-r {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== SHARED SVG DEFINITIONS ==================== -->
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+  <defs>
+    <!-- Gemini Gradient -->
+    <linearGradient id="geminiGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="52%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#9B72CB"/>
+    </linearGradient>
+
+    <!-- US Flag Symbol -->
+    <symbol id="flag-us" viewBox="0 0 24 16">
+      <rect width="24" height="16" fill="#FFFFFF"/>
+      <rect y="0" width="24" height="1.35" fill="#B22234"/>
+      <rect y="2.6" width="24" height="1.35" fill="#B22234"/>
+      <rect y="5.2" width="24" height="1.35" fill="#B22234"/>
+      <rect y="7.8" width="24" height="1.35" fill="#B22234"/>
+      <rect y="10.4" width="24" height="1.35" fill="#B22234"/>
+      <rect y="13.0" width="24" height="1.35" fill="#B22234"/>
+      <rect y="15.0" width="24" height="1.0" fill="#B22234"/>
+      <rect width="10.5" height="9.1" fill="#3C3B6E"/>
+      <g fill="#FFFFFF">
+        <circle cx="2" cy="1.8" r="0.55"/><circle cx="4.2" cy="1.8" r="0.55"/><circle cx="6.4" cy="1.8" r="0.55"/><circle cx="8.6" cy="1.8" r="0.55"/>
+        <circle cx="3.1" cy="3.5" r="0.55"/><circle cx="5.3" cy="3.5" r="0.55"/><circle cx="7.5" cy="3.5" r="0.55"/>
+        <circle cx="2" cy="5.2" r="0.55"/><circle cx="4.2" cy="5.2" r="0.55"/><circle cx="6.4" cy="5.2" r="0.55"/><circle cx="8.6" cy="5.2" r="0.55"/>
+        <circle cx="3.1" cy="6.9" r="0.55"/><circle cx="5.3" cy="6.9" r="0.55"/><circle cx="7.5" cy="6.9" r="0.55"/>
+      </g>
+    </symbol>
+
+    <!-- 1. ChatGPT (OpenAI Blossom) -->
+    <symbol id="ico-chatgpt" viewBox="0 0 24 24">
+      <path fill="#171717" d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.676l5.815 3.355-2.02 1.168a.076.076 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.076.076 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667zm2.01-3.023l-.141-.085-4.774-2.782a.776.776 0 0 0-.785 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.393.681zm1.097-2.365l2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z"/>
+    </symbol>
+
+    <!-- 2. Grok (xAI 2025 Singularity Slash Ring - Clean Geometric) -->
+    <symbol id="ico-grok" viewBox="0 0 24 24">
+      <!-- Sweeping diagonal singularity slash cutting across the ring -->
+      <path fill="#171717" d="M21.4 2.7c-.45-.38-1.1-.28-1.45.18L7.65 18.95c-.35.46-.22 1.12.26 1.42.44.28 1.02.18 1.35-.24L21.58 4.12c.34-.44.26-1.08-.18-1.42z"/>
+      <!-- Open black-hole ring with crisp upper-right breach & inner crescent -->
+      <path fill="#171717" d="M12.2 4.35A8.15 8.15 0 1 0 20.35 12.5c0-1.3-.31-2.55-.88-3.66l-1.92 2.48c.18.37.28.77.28 1.18a5.63 5.63 0 1 1-5.63-5.63c1.05 0 2.03.29 2.88.8l1.62-2.08A8.08 8.08 0 0 0 12.2 4.35z"/>
+    </symbol>
+
+    <!-- 3. Claude (Anthropic Terracotta Starburst) -->
+    <symbol id="ico-claude" viewBox="0 0 24 24">
+      <g fill="#D97757">
+        <path d="M12.0 2.2c.62 0 1.05.48.98 1.1l-.58 6.95 4.92-4.88c.44-.44 1.12-.42 1.54.02.42.44.4 1.13-.05 1.54l-5.32 4.46 6.86-1.08c.61-.1 1.18.32 1.27.93.09.61-.34 1.17-.95 1.24l-6.9.52 5.45 4.22c.49.38.58 1.08.2 1.57-.38.49-1.08.57-1.57.18l-4.97-4.58 1.65 6.66c.15.6-.22 1.21-.82 1.36-.6.15-1.21-.22-1.35-.83l-1.05-6.78-3.68 5.84c-.33.52-1.02.68-1.54.35-.52-.33-.67-1.02-.34-1.54l4.15-5.52-6.56 2.14c-.59.19-1.22-.13-1.41-.72-.19-.59.13-1.22.73-1.4l6.7-1.58-6.24-2.96c-.56-.27-.8-.94-.53-1.5.27-.56.94-.8 1.5-.52l5.95 3.48L5.42 4.7c-.4-.47-.34-1.17.13-1.57.47-.4 1.17-.33 1.56.15l4.02 5.62-.11-5.6c-.01-.62.46-1.1.98-1.1z"/>
+      </g>
+    </symbol>
+
+    <!-- 4. Gemini (Google Four-Point Sparkle) -->
+    <symbol id="ico-gemini" viewBox="0 0 24 24">
+      <path fill="url(#geminiGrad)" d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/>
+    </symbol>
+
+    <!-- 5. Google (Official 4-Color G) -->
+    <symbol id="ico-google" viewBox="0 0 24 24">
+      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+    </symbol>
+
+    <!-- 6. Perplexity (Geometric Teal Prism Asterisk) -->
+    <symbol id="ico-perplexity" viewBox="0 0 24 24">
+      <g fill="none" stroke="#1F808D" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="2.3" x2="12" y2="21.7"/>
+        <path d="M5.5 3.8L12 9.4L18.5 3.8V9.4H5.5V3.8Z"/>
+        <path d="M3.6 9.4H20.4V16.4H17.4"/>
+        <path d="M3.6 16.4H6.6"/>
+        <path d="M12 9.4L5.5 15.8V20.5L12 14.6L18.5 20.5V15.8L12 9.4Z"/>
+      </g>
+    </symbol>
+
+    <!-- 7. DeepSeek (Official Friendly Blue Whale Silhouette) -->
+    <symbol id="ico-deepseek" viewBox="0 0 24 24">
+      <!-- Whale body + raised forked tail fluke + lower flipper -->
+      <path fill="#4D6BFE" d="M21.7 13.4c-.25-3.95-3.2-6.85-7.25-6.85-2.65 0-4.9 1.35-6.1 3.45-.85 1.45-1.45 2.05-2.4 2.05-.65 0-1.1-.35-1.35-.95.95-.4 1.65-1.35 1.85-2.55.1-.55-.35-.98-.88-.82-1.45.45-2.5 1.45-2.95 2.75-.7-.5-1.55-.85-2.4-.88-.52-.02-.85.52-.58.96.75 1.2 1.88 1.98 3.22 2.22.55 2.62 2.55 4.82 5.65 5.45.35.95 1.25 1.75 2.55 1.95.5.08.92-.38.78-.86-.22-.72-.22-1.22-.04-1.62.72.1 1.48.14 2.25.14 4.88 0 7.95-2.45 7.65-4.44z"/>
+      <!-- Clean belly smile line + cute eye -->
+      <path fill="none" stroke="#FFFFFF" stroke-width="1.25" stroke-linecap="round" d="M13.8 15.8c2.2.25 4.55-.35 6.2-1.5"/>
+      <circle cx="16.9" cy="11.6" r="1.05" fill="#FFFFFF"/>
+    </symbol>
+
+    <!-- 8. YouTube (Official Play Button) -->
+    <symbol id="ico-youtube" viewBox="0 0 24 24">
+      <path fill="#FF0000" d="M22.54 6.42a2.78 2.78 0 0 0-1.95-1.96C18.88 4 12 4 12 4s-6.88 0-8.59.46a2.78 2.78 0 0 0-1.95 1.96A29 29 0 0 0 1 12a29 29 0 0 0 .46 5.58 2.78 2.78 0 0 0 1.95 1.96C5.12 20 12 20 12 20s6.88 0 8.59-.46a2.78 2.78 0 0 0 1.95-1.96A29 29 0 0 0 23 12a29 29 0 0 0-.46-5.58z"/>
+      <polygon fill="#FFFFFF" points="9.75,15.02 15.5,12 9.75,8.98"/>
+    </symbol>
+
+    <!-- Extra 1. GitHub -->
+    <symbol id="ico-github" viewBox="0 0 24 24">
+      <path fill="#171717" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.27-.01-1.18-.02-2.14-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
+    </symbol>
+
+    <!-- Extra 2. X -->
+    <symbol id="ico-x" viewBox="0 0 24 24">
+      <path fill="#171717" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+    </symbol>
+
+    <!-- Extra 3. Notion -->
+    <symbol id="ico-notion" viewBox="0 0 24 24">
+      <path fill="#171717" d="M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933z"/>
+    </symbol>
+
+    <!-- Extra 4. BrowserLeaks Shield Radar -->
+    <symbol id="ico-shield-web" viewBox="0 0 24 24">
+      <path fill="none" stroke="#171717" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3l7.5 3v5.4c0 4.6-3.1 8.5-7.5 9.6-4.4-1.1-7.5-5-7.5-9.6V6L12 3z"/>
+      <circle cx="12" cy="11.5" r="2.2" fill="#2563EB"/>
+    </symbol>
+
+    <!-- Extra 5. Start Page Home Grid Icon -->
+    <symbol id="ico-startpage" viewBox="0 0 24 24">
+      <rect x="4" y="4" width="6.8" height="6.8" rx="1.8" fill="#171717"/>
+      <rect x="13.2" y="4" width="6.8" height="6.8" rx="1.8" fill="none" stroke="#171717" stroke-width="1.8"/>
+      <rect x="4" y="13.2" width="6.8" height="6.8" rx="1.8" fill="none" stroke="#171717" stroke-width="1.8"/>
+      <rect x="13.2" y="13.2" width="6.8" height="6.8" rx="1.8" fill="none" stroke="#171717" stroke-width="1.8"/>
+    </symbol>
+
+    <!-- UI Icons (Lucide-like 1.8 stroke) -->
+    <symbol id="ui-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.9"/>
+      <line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ui-plus" viewBox="0 0 24 24">
+      <line x1="12" y1="5" x2="12" y2="19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ui-close" viewBox="0 0 24 24">
+      <line x1="6.5" y1="6.5" x2="17.5" y2="17.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <line x1="17.5" y1="6.5" x2="6.5" y2="17.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ui-chev-r" viewBox="0 0 24 24">
+      <polyline points="9,6 15,12 9,18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ui-chev-l" viewBox="0 0 24 24">
+      <polyline points="15,6 9,12 15,18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ui-refresh" viewBox="0 0 24 24">
+      <path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+      <polyline points="20,3.8 20,8.5 15.3,8.5" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ui-sync" viewBox="0 0 24 24">
+      <path d="M17.5 6.5A7.5 7.5 0 0 0 5.6 9.5M6.5 17.5A7.5 7.5 0 0 0 18.4 14.5" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/>
+      <polyline points="17.5,3 17.5,7 13.5,7" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+      <polyline points="6.5,21 6.5,17 10.5,17" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ui-more" viewBox="0 0 24 24">
+      <circle cx="6" cy="12" r="1.6" fill="currentColor"/>
+      <circle cx="12" cy="12" r="1.6" fill="currentColor"/>
+      <circle cx="18" cy="12" r="1.6" fill="currentColor"/>
+    </symbol>
+    <symbol id="ui-lock" viewBox="0 0 24 24">
+      <rect x="5" y="11" width="14" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.9"/>
+      <path d="M8 11V7.5a4 4 0 0 1 8 0V11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ui-star" viewBox="0 0 24 24">
+      <polygon points="12,3 14.9,8.9 21.4,9.8 16.7,14.4 17.8,20.9 12,17.8 6.2,20.9 7.3,14.4 2.6,9.8 9.1,8.9" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ui-import" viewBox="0 0 24 24">
+      <path d="M12 4v11m0 0l-4-4m4 4l4-4M4 18.5h16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ui-trash" viewBox="0 0 24 24">
+      <polyline points="4,7 20,7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+      <path d="M9 7V4.8c0-.4.3-.8.8-.8h4.4c.5 0 .8.4.8.8V7m2 0l-.8 12.2c-.1.7-.6 1.3-1.3 1.3H9.1c-.7 0-1.2-.6-1.3-1.3L7 7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ui-arrow-ur" viewBox="0 0 24 24">
+      <line x1="17" y1="17" x2="7" y2="7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      <polyline points="7,14 7,7 14,7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<!-- ========================================================================= -->
+<!-- BOARD 1: 起始页（新旧对照 + 自定义添加态）与下拉搜索联想浮层               -->
+<!-- ========================================================================= -->
+<section class="board" id="board-1">
+  <header class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · BROWSER STARTPAGE &amp; SEARCH OVERLAY</div>
+      <div class="bh-title">
+        <span class="bh-num">01</span>
+        起始页中心搜索框 · 8 大默认官网图标与下拉搜索抽屉
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill accent">静奢日光 · 液态奶白毛玻璃</span>
+      <span class="bh-pill">8 套内置官网矢量标</span>
+      <span class="bh-pill">390 × 854 真机比例</span>
+    </div>
+  </header>
+
+  <div class="phones-row">
+
+    <!-- COL 1: BEFORE (OLD START PAGE) -->
+    <div class="phone-col">
+      <div class="phone-caption">
+        <div class="pc-main"><span class="pc-badge old">现状</span> 图一 · 改版前起始页</div>
+        <div class="pc-sub">实机截图还原</div>
+      </div>
+      <div class="phone">
+        <div class="status-bar">
+          <div class="sb-left"><span class="sb-time">5:12</span></div>
+          <div class="sb-camera"></div>
+          <div class="sb-icons"><span class="sb-vpn">VPN</span><span>5G</span><span>100%</span></div>
+        </div>
+        <div class="screen-body">
+          <div class="start-scroll">
+            <div class="env-pill">
+              <svg class="flag-svg"><use href="#flag-us"/></svg>
+              <span>Sony-XQ-EC72-48</span><span class="sep">·</span><span>US San Jose</span><span class="sep">·</span><span class="mono">1539ms</span>
+            </div>
+
+            <div style="height:40px"></div>
+            <div class="wordmark">PhoneBrowser</div>
+            <div class="old-subtitle" style="position:relative;padding:2px 10px;border:1.5px dashed rgba(225,29,72,0.58);border-radius:8px;margin-top:5px;">独立内核 · 静谧浏览</div>
+            <div class="callout-tag" style="position:static;margin-top:6px;">↑ 此处缺少中心搜索输入框</div>
+
+            <div style="height:12px"></div>
+
+            <div class="crosshair-wrap">
+              <span class="ch tl">+</span><span class="ch tr">+</span><span class="ch bl">+</span><span class="ch br">+</span>
+              <div class="swiss-card matrix-card">
+                <div class="bm-grid">
+                  <div class="bm-item"><div class="bm-tile old-tile"><span class="diamond xs ink old-dot"></span>BL</div><div class="bm-label">BrowserLe...</div></div>
+                  <div class="bm-item"><div class="bm-tile old-tile"><span class="diamond xs sky old-dot"></span>PS</div><div class="bm-label">Pixelscan</div></div>
+                  <div class="bm-item"><div class="bm-tile old-tile"><span class="diamond xs emerald old-dot"></span>IP</div><div class="bm-label">Iphey</div></div>
+                  <div class="bm-item"><div class="bm-tile old-tile"><span class="diamond xs violet old-dot"></span>CJ</div><div class="bm-label">CreepJS</div></div>
+                  <div class="bm-item"><div class="bm-tile old-tile"><span class="diamond xs sky old-dot"></span>WH</div><div class="bm-label">Whoer</div></div>
+                  <div class="bm-item"><div class="bm-tile old-tile"><span class="diamond xs ink old-dot"></span>TT</div><div class="bm-label">TikTok</div></div>
+                  <div class="bm-item"><div class="bm-tile old-tile"><span class="diamond xs amber old-dot"></span>AZ</div><div class="bm-label">Amazon</div></div>
+                  <div class="bm-item"><div class="bm-tile old-tile"><span class="diamond xs sky old-dot"></span>G</div><div class="bm-label">Google</div></div>
+                </div>
+                <div class="inset-divider"></div>
+                <div class="exit-row">
+                  <div class="exit-left"><span class="diamond emerald"></span>实时出口</div>
+                  <div class="exit-right">198.200.49.129 <svg width="14" height="14" style="color:#8C8C8C"><use href="#ui-chev-r"/></svg></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Problem highlight 2 -->
+            <div class="callout-tag" style="position:static;margin-top:12px;">↑ 双字母块难扫读 · 无直接添加入口</div>
+          </div>
+
+          <!-- Bottom Liquid Glass Bar -->
+          <div class="bottom-chrome">
+            <div class="address-capsule">
+              <div class="shield-pill"><svg class="flag-svg sm"><use href="#flag-us"/></svg>US</div>
+              <div class="addr-center">搜索或输入网址</div>
+              <div class="addr-reload"><svg width="17" height="17"><use href="#ui-refresh"/></svg></div>
+            </div>
+            <div class="toolbar-5">
+              <div class="tb-btn disabled"><svg width="18" height="18"><use href="#ui-chev-l"/></svg></div>
+              <div class="tb-btn disabled"><svg width="18" height="18"><use href="#ui-chev-r"/></svg></div>
+              <div class="tb-btn"><svg width="19" height="19"><use href="#ui-sync"/></svg></div>
+              <div class="tb-btn"><div class="tab-count-box">2</div></div>
+              <div class="tb-btn"><svg width="19" height="19"><use href="#ui-more"/></svg></div>
+            </div>
+          </div>
+        </div>
+        <div class="gesture-bar"></div>
+      </div>
+      <div class="col-note">
+        <span class="cn-dot muted"></span>
+        <div><strong>现状痛点：</strong>标题下方副标题占黄金区却无搜索入口；双字母缩写块（BL/PS）难扫读，且无直接添加位。</div>
+      </div>
+    </div>
+
+    <!-- COL 2: AFTER (NEW START PAGE - DEFAULT 8 AI/WEB) -->
+    <div class="phone-col">
+      <div class="phone-caption">
+        <div class="pc-main"><span class="pc-badge accent">改版主稿</span> 图一 · 新起始页（默认 8 入口）</div>
+        <div class="pc-sub">点击搜索条下滑展开</div>
+      </div>
+      <div class="phone">
+        <div class="status-bar">
+          <div class="sb-left"><span class="sb-time">5:12</span></div>
+          <div class="sb-camera"></div>
+          <div class="sb-icons"><span class="sb-vpn">VPN</span><span>5G</span><span>100%</span></div>
+        </div>
+        <div class="screen-body">
+          <div class="start-scroll compact">
+            <div class="env-pill">
+              <svg class="flag-svg"><use href="#flag-us"/></svg>
+              <span>Sony-XQ-EC72-48</span><span class="sep">·</span><span>US San Jose</span><span class="sep">·</span><span class="mono">1539ms</span>
+            </div>
+
+            <div style="height:28px"></div>
+            <div class="wordmark">PhoneBrowser</div>
+
+            <!-- NEW CENTER SEARCH INPUT -->
+            <div class="hero-search">
+              <svg width="17" height="17" style="color:#525252;flex-shrink:0"><use href="#ui-search"/></svg>
+              <div class="hero-search-placeholder">搜索或输入网址</div>
+              <div class="hero-search-engine">
+                <svg width="13" height="13"><use href="#ico-google"/></svg>
+                <svg width="12" height="12" style="color:#8C8C8C"><use href="#ui-chev-r"/></svg>
+              </div>
+            </div>
+
+            <div style="height:22px"></div>
+
+            <!-- NEW 2x4 OFFICIAL ICON MATRIX -->
+            <div class="crosshair-wrap">
+              <span class="ch tl">+</span><span class="ch tr">+</span><span class="ch bl">+</span><span class="ch br">+</span>
+              <div class="swiss-card matrix-card">
+                <div class="matrix-header">
+                  <span class="matrix-kicker">快捷访问</span>
+                  <span class="matrix-add-btn"><svg width="11" height="11"><use href="#ui-plus"/></svg>添加</span>
+                </div>
+
+                <div class="bm-grid">
+                  <!-- Row 1: ChatGPT, Grok, Claude, Gemini -->
+                  <div class="bm-item">
+                    <div class="bm-tile"><span class="login-pip"></span><svg width="26" height="26"><use href="#ico-chatgpt"/></svg></div>
+                    <div class="bm-label">ChatGPT</div>
+                  </div>
+                  <div class="bm-item">
+                    <div class="bm-tile"><svg width="25" height="25"><use href="#ico-grok"/></svg></div>
+                    <div class="bm-label">Grok</div>
+                  </div>
+                  <div class="bm-item">
+                    <div class="bm-tile"><span class="login-pip"></span><svg width="26" height="26"><use href="#ico-claude"/></svg></div>
+                    <div class="bm-label">Claude</div>
+                  </div>
+                  <div class="bm-item">
+                    <div class="bm-tile"><svg width="25" height="25"><use href="#ico-gemini"/></svg></div>
+                    <div class="bm-label">Gemini</div>
+                  </div>
+                  <!-- Row 2: Google, Perplexity, DeepSeek, YouTube -->
+                  <div class="bm-item">
+                    <div class="bm-tile"><span class="login-pip"></span><svg width="24" height="24"><use href="#ico-google"/></svg></div>
+                    <div class="bm-label">Google</div>
+                  </div>
+                  <div class="bm-item">
+                    <div class="bm-tile"><svg width="25" height="25"><use href="#ico-perplexity"/></svg></div>
+                    <div class="bm-label">Perplexity</div>
+                  </div>
+                  <div class="bm-item">
+                    <div class="bm-tile"><svg width="26" height="26"><use href="#ico-deepseek"/></svg></div>
+                    <div class="bm-label">DeepSeek</div>
+                  </div>
+                  <div class="bm-item">
+                    <div class="bm-tile"><svg width="26" height="26"><use href="#ico-youtube"/></svg></div>
+                    <div class="bm-label">YouTube</div>
+                  </div>
+                </div>
+
+                <div class="inset-divider"></div>
+                <div class="exit-row">
+                  <div class="exit-left"><span class="diamond emerald"></span>实时出口</div>
+                  <div class="exit-right">198.200.49.129 <svg width="14" height="14" style="color:#8C8C8C"><use href="#ui-chev-r"/></svg></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Liquid Glass Bar (Preserved) -->
+          <div class="bottom-chrome">
+            <div class="address-capsule">
+              <div class="shield-pill"><svg class="flag-svg sm"><use href="#flag-us"/></svg>US</div>
+              <div class="addr-center">搜索或输入网址</div>
+              <div class="addr-reload"><svg width="17" height="17"><use href="#ui-refresh"/></svg></div>
+            </div>
+            <div class="toolbar-5">
+              <div class="tb-btn disabled"><svg width="18" height="18"><use href="#ui-chev-l"/></svg></div>
+              <div class="tb-btn disabled"><svg width="18" height="18"><use href="#ui-chev-r"/></svg></div>
+              <div class="tb-btn"><svg width="19" height="19"><use href="#ui-sync"/></svg></div>
+              <div class="tb-btn"><div class="tab-count-box">2</div></div>
+              <div class="tb-btn"><svg width="19" height="19"><use href="#ui-more"/></svg></div>
+            </div>
+          </div>
+        </div>
+        <div class="gesture-bar"></div>
+      </div>
+      <div class="col-note">
+        <span class="cn-dot sky"></span>
+        <div><strong>首屏升级：</strong>副标题位替换为全圆搜索框；8 席固定 AI/主流官网矢量标，右上翡翠菱点示意已登录态。</div>
+      </div>
+    </div>
+
+    <!-- COL 3: START PAGE WITH CUSTOM SITES ADDED -->
+    <div class="phone-col">
+      <div class="phone-caption">
+        <div class="pc-main"><span class="pc-badge emerald">扩展态</span> 起始页 · 已添加自定义站点</div>
+        <div class="pc-sub">末尾虚线追加格</div>
+      </div>
+      <div class="phone">
+        <div class="status-bar">
+          <div class="sb-left"><span class="sb-time">5:12</span></div>
+          <div class="sb-camera"></div>
+          <div class="sb-icons"><span class="sb-vpn">VPN</span><span>5G</span><span>100%</span></div>
+        </div>
+        <div class="screen-body">
+          <div class="start-scroll compact">
+            <div class="env-pill">
+              <svg class="flag-svg"><use href="#flag-us"/></svg>
+              <span>Sony-XQ-EC72-48</span><span class="sep">·</span><span>US San Jose</span><span class="sep">·</span><span class="mono">1539ms</span>
+            </div>
+
+            <div style="height:24px"></div>
+            <div class="wordmark">PhoneBrowser</div>
+
+            <div class="hero-search">
+              <svg width="17" height="17" style="color:#525252;flex-shrink:0"><use href="#ui-search"/></svg>
+              <div class="hero-search-placeholder">搜索或输入网址</div>
+              <div class="hero-search-engine">
+                <svg width="13" height="13"><use href="#ico-google"/></svg>
+                <svg width="12" height="12" style="color:#8C8C8C"><use href="#ui-chev-r"/></svg>
+              </div>
+            </div>
+
+            <div style="height:20px"></div>
+
+            <div class="crosshair-wrap">
+              <span class="ch tl">+</span><span class="ch tr">+</span><span class="ch bl">+</span><span class="ch br">+</span>
+              <div class="swiss-card matrix-card">
+                <div class="matrix-header">
+                  <span class="matrix-kicker">快捷访问</span>
+                  <span class="matrix-manage-link">管理 ›</span>
+                </div>
+
+                <div class="bm-grid">
+                  <!-- Row 1 -->
+                  <div class="bm-item"><div class="bm-tile"><span class="login-pip"></span><svg width="26" height="26"><use href="#ico-chatgpt"/></svg></div><div class="bm-label">ChatGPT</div></div>
+                  <div class="bm-item"><div class="bm-tile"><svg width="25" height="25"><use href="#ico-grok"/></svg></div><div class="bm-label">Grok</div></div>
+                  <div class="bm-item"><div class="bm-tile"><span class="login-pip"></span><svg width="26" height="26"><use href="#ico-claude"/></svg></div><div class="bm-label">Claude</div></div>
+                  <div class="bm-item"><div class="bm-tile"><svg width="25" height="25"><use href="#ico-gemini"/></svg></div><div class="bm-label">Gemini</div></div>
+                  <!-- Row 2 -->
+                  <div class="bm-item"><div class="bm-tile"><span class="login-pip"></span><svg width="24" height="24"><use href="#ico-google"/></svg></div><div class="bm-label">Google</div></div>
+                  <div class="bm-item"><div class="bm-tile"><svg width="25" height="25"><use href="#ico-perplexity"/></svg></div><div class="bm-label">Perplexity</div></div>
+                  <div class="bm-item"><div class="bm-tile"><svg width="26" height="26"><use href="#ico-deepseek"/></svg></div><div class="bm-label">DeepSeek</div></div>
+                  <div class="bm-item"><div class="bm-tile"><svg width="26" height="26"><use href="#ico-youtube"/></svg></div><div class="bm-label">YouTube</div></div>
+                  <!-- Row 3: Custom Added + Dashed Add Tile -->
+                  <div class="bm-item"><div class="bm-tile"><span class="login-pip"></span><svg width="25" height="25"><use href="#ico-github"/></svg></div><div class="bm-label">GitHub</div></div>
+                  <div class="bm-item"><div class="bm-tile"><svg width="21" height="21"><use href="#ico-x"/></svg></div><div class="bm-label">X</div></div>
+                  <div class="bm-item"><div class="bm-tile"><svg width="23" height="23"><use href="#ico-notion"/></svg></div><div class="bm-label">Notion</div></div>
+                  <div class="bm-item"><div class="bm-tile add-dashed"><svg width="20" height="20"><use href="#ui-plus"/></svg></div><div class="bm-label muted">添加</div></div>
+                </div>
+
+                <div class="inset-divider"></div>
+                <div class="exit-row">
+                  <div class="exit-left"><span class="diamond emerald"></span>实时出口</div>
+                  <div class="exit-right">198.200.49.129 <svg width="14" height="14" style="color:#8C8C8C"><use href="#ui-chev-r"/></svg></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bottom-chrome">
+            <div class="address-capsule">
+              <div class="shield-pill"><svg class="flag-svg sm"><use href="#flag-us"/></svg>US</div>
+              <div class="addr-center">搜索或输入网址</div>
+              <div class="addr-reload"><svg width="17" height="17"><use href="#ui-refresh"/></svg></div>
+            </div>
+            <div class="toolbar-5">
+              <div class="tb-btn disabled"><svg width="18" height="18"><use href="#ui-chev-l"/></svg></div>
+              <div class="tb-btn disabled"><svg width="18" height="18"><use href="#ui-chev-r"/></svg></div>
+              <div class="tb-btn"><svg width="19" height="19"><use href="#ui-sync"/></svg></div>
+              <div class="tb-btn"><div class="tab-count-box">4</div></div>
+              <div class="tb-btn"><svg width="19" height="19"><use href="#ui-more"/></svg></div>
+            </div>
+          </div>
+        </div>
+        <div class="gesture-bar"></div>
+      </div>
+      <div class="col-note">
+        <span class="cn-dot emerald"></span>
+        <div><strong>自由扩展：</strong>用户添加的 GitHub / X / Notion 自动配官网标并顺排第 3 行，末尾给虚线「添加」格。</div>
+      </div>
+    </div>
+
+    <!-- COL 4: PULL-DOWN SEARCH OVERLAY (FIG 2) -->
+    <div class="phone-col">
+      <div class="phone-caption">
+        <div class="pc-main"><span class="pc-badge accent">改版主稿</span> 图二 · 下拉搜索联想浮层</div>
+        <div class="pc-sub">圆润抽屉 + 官网图标</div>
+      </div>
+      <div class="phone">
+        <div class="status-bar">
+          <div class="sb-left"><span class="sb-time">5:13</span></div>
+          <div class="sb-camera"></div>
+          <div class="sb-icons"><span class="sb-vpn">VPN</span><span>5G</span><span>100%</span></div>
+        </div>
+        <div class="screen-body">
+          <!-- Underlying Start Page visibly dimmed & frosted below pull-down drawer -->
+          <div class="start-scroll compact" style="opacity:0.55">
+            <div class="env-pill">
+              <svg class="flag-svg"><use href="#flag-us"/></svg>
+              <span>Sony-XQ-EC72-48</span><span class="sep">·</span><span>US San Jose</span>
+            </div>
+            <div style="height:28px"></div>
+            <div class="wordmark">PhoneBrowser</div>
+          </div>
+          <div class="bottom-chrome" style="opacity:0.85">
+            <div class="address-capsule">
+              <div class="shield-pill"><svg class="flag-svg sm"><use href="#flag-us"/></svg>US</div>
+              <div class="addr-center">搜索或输入网址</div>
+              <div class="addr-reload"><svg width="17" height="17"><use href="#ui-refresh"/></svg></div>
+            </div>
+            <div class="toolbar-5">
+              <div class="tb-btn disabled"><svg width="18" height="18"><use href="#ui-chev-l"/></svg></div>
+              <div class="tb-btn disabled"><svg width="18" height="18"><use href="#ui-chev-r"/></svg></div>
+              <div class="tb-btn"><svg width="19" height="19"><use href="#ui-sync"/></svg></div>
+              <div class="tb-btn"><div class="tab-count-box">4</div></div>
+              <div class="tb-btn"><svg width="19" height="19"><use href="#ui-more"/></svg></div>
+            </div>
+          </div>
+
+          <!-- Frosted Backdrop -->
+          <div class="search-backdrop"></div>
+
+          <!-- Smooth Pull-Down Drawer Panel -->
+          <div class="search-drawer">
+            <div class="sd-input-row">
+              <div class="sd-input-box">
+                <svg width="16" height="16" style="color:#525252;flex-shrink:0"><use href="#ui-search"/></svg>
+                <div class="sd-placeholder"><span class="sd-cursor"></span>搜索或输入网址</div>
+              </div>
+              <div class="sd-cancel">取消</div>
+            </div>
+
+            <!-- Recently Visited -->
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div class="sd-section-head">
+                <span class="sd-section-title">最近浏览</span>
+                <span class="sd-section-link">全部历史 ›</span>
+              </div>
+              <div class="sd-card">
+                <div class="sd-row">
+                  <div class="site-icon-32"><svg width="18" height="18"><use href="#ico-chatgpt"/></svg></div>
+                  <div class="sd-meta">
+                    <div class="sd-title">ChatGPT — 跨境选品分析</div>
+                    <div class="sd-url">chatgpt.com/c/67b4-9a1e</div>
+                  </div>
+                  <span class="mini-badge sky">已打开</span>
+                </div>
+                <div class="sd-row">
+                  <div class="site-icon-32"><svg width="18" height="18"><use href="#ico-shield-web"/></svg></div>
+                  <div class="sd-meta">
+                    <div class="sd-title">My IP Address – BrowserLeaks</div>
+                    <div class="sd-url">browserleaks.com/ip</div>
+                  </div>
+                  <svg width="14" height="14" style="color:#B4B4B4;flex-shrink:0"><use href="#ui-arrow-ur"/></svg>
+                </div>
+              </div>
+            </div>
+
+            <!-- Quick Access List -->
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div class="sd-section-head">
+                <span class="sd-section-title">快捷访问</span>
+                <span class="sd-section-link">管理 ›</span>
+              </div>
+              <div class="sd-card">
+                <div class="sd-row">
+                  <div class="site-icon-32"><svg width="18" height="18"><use href="#ico-chatgpt"/></svg></div>
+                  <div class="sd-meta">
+                    <div class="sd-title">ChatGPT</div>
+                    <div class="sd-url">chatgpt.com</div>
+                  </div>
+                  <span class="mini-badge emerald">已登录</span>
+                </div>
+                <div class="sd-row">
+                  <div class="site-icon-32"><svg width="18" height="18"><use href="#ico-grok"/></svg></div>
+                  <div class="sd-meta">
+                    <div class="sd-title">Grok</div>
+                    <div class="sd-url">grok.com</div>
+                  </div>
+                </div>
+                <div class="sd-row pressed">
+                  <div class="site-icon-32"><svg width="18" height="18"><use href="#ico-claude"/></svg></div>
+                  <div class="sd-meta">
+                    <div class="sd-title">Claude</div>
+                    <div class="sd-url">claude.ai</div>
+                  </div>
+                  <span class="mini-badge sky">已打开</span>
+                </div>
+                <div class="sd-row">
+                  <div class="site-icon-32"><svg width="18" height="18"><use href="#ico-gemini"/></svg></div>
+                  <div class="sd-meta">
+                    <div class="sd-title">Gemini</div>
+                    <div class="sd-url">gemini.google.com</div>
+                  </div>
+                </div>
+                <div class="sd-row">
+                  <div class="site-icon-32"><svg width="18" height="18"><use href="#ico-google"/></svg></div>
+                  <div class="sd-meta">
+                    <div class="sd-title">Google</div>
+                    <div class="sd-url">google.com</div>
+                  </div>
+                  <span class="mini-badge emerald">已登录</span>
+                </div>
+                <div class="sd-row">
+                  <div class="site-icon-32"><svg width="18" height="18"><use href="#ico-perplexity"/></svg></div>
+                  <div class="sd-meta">
+                    <div class="sd-title">Perplexity</div>
+                    <div class="sd-url">perplexity.ai</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="drawer-handle"></div>
+          </div>
+        </div>
+        <div class="gesture-bar"></div>
+      </div>
+      <div class="col-note">
+        <span class="cn-dot sky"></span>
+        <div><strong>下拉抽屉感：</strong>浅透雾化背板 + 顶部圆角抽屉；行左升级 32dp 官网图标，右配 3 字「已打开/已登录」徽章。</div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ========================================================================= -->
+<!-- BOARD 2: 多标签页网格 + 自定义书签抽屉（列表/添加态）+ 图标放大规范         -->
+<!-- ========================================================================= -->
+<section class="board" id="board-2">
+  <header class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · TAB GRID · BOOKMARK SHEET &amp; BRAND ICON SPEC</div>
+      <div class="bh-title">
+        <span class="bh-num">02</span>
+        多标签页官网图标 · 自定义书签抽屉与 8 套矢量标规范
+      </div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill accent">全链路统一官网图标体系</span>
+      <span class="bh-pill">支持自动抓取 + 首字母回退</span>
+      <span class="bh-pill">二级标签 ≤ 12 字</span>
+    </div>
+  </header>
+
+  <div class="phones-row">
+
+    <!-- COL 1: MULTI-TAB GRID OVERLAY -->
+    <div class="phone-col">
+      <div class="phone-caption">
+        <div class="pc-main"><span class="pc-badge accent">图三 · 标签</span> 多标签页切换网格</div>
+        <div class="pc-sub">顶栏升级 18dp 官网标</div>
+      </div>
+      <div class="phone">
+        <div class="status-bar" style="background:var(--tab-bg)">
+          <div class="sb-left"><span class="sb-time">5:14</span></div>
+          <div class="sb-camera"></div>
+          <div class="sb-icons"><span class="sb-vpn">VPN</span><span>5G</span><span>100%</span></div>
+        </div>
+        <div class="screen-body" style="background:var(--tab-bg)">
+          <div class="tab-grid-screen">
+            <div class="tg-header">
+              <div class="tg-prof">
+                <svg class="flag-svg"><use href="#flag-us"/></svg>
+                <div class="tg-prof-name">Sony-XQ-EC72-48</div>
+              </div>
+              <div class="tg-ip-pill">US 198.200.49.129</div>
+            </div>
+
+            <div class="tg-grid">
+              <!-- Tab 1: Active ChatGPT -->
+              <div class="tab-card active">
+                <div class="tc-head">
+                  <div class="site-icon-18"><svg width="12.5" height="12.5"><use href="#ico-chatgpt"/></svg></div>
+                  <div class="tc-title">ChatGPT</div>
+                  <div class="tc-close"><svg width="11" height="11"><use href="#ui-close"/></svg></div>
+                </div>
+                <div class="tc-body">
+                  <div>
+                    <div class="tc-host">chatgpt.com</div>
+                    <div class="tc-page-title">北美站选品趋势与竞品拆解笔记</div>
+                    <div class="tc-skeleton-lines">
+                      <div class="tc-skel" style="width:90%"></div>
+                      <div class="tc-skel" style="width:72%"></div>
+                    </div>
+                  </div>
+                  <div class="tc-bar active"></div>
+                </div>
+              </div>
+
+              <!-- Tab 2: Claude -->
+              <div class="tab-card">
+                <div class="tc-head">
+                  <div class="site-icon-18"><svg width="12.5" height="12.5"><use href="#ico-claude"/></svg></div>
+                  <div class="tc-title">Claude</div>
+                  <div class="tc-close"><svg width="11" height="11"><use href="#ui-close"/></svg></div>
+                </div>
+                <div class="tc-body">
+                  <div>
+                    <div class="tc-host">claude.ai</div>
+                    <div class="tc-page-title">独立站着陆页英文文案润色</div>
+                    <div class="tc-skeleton-lines">
+                      <div class="tc-skel" style="width:86%"></div>
+                      <div class="tc-skel" style="width:60%"></div>
+                    </div>
+                  </div>
+                  <div class="tc-bar"></div>
+                </div>
+              </div>
+
+              <!-- Tab 3: GitHub -->
+              <div class="tab-card">
+                <div class="tc-head">
+                  <div class="site-icon-18"><svg width="12.5" height="12.5"><use href="#ico-github"/></svg></div>
+                  <div class="tc-title">GitHub</div>
+                  <div class="tc-close"><svg width="11" height="11"><use href="#ui-close"/></svg></div>
+                </div>
+                <div class="tc-body">
+                  <div>
+                    <div class="tc-host">github.com</div>
+                    <div class="tc-page-title">Releases · phonebrowser-app</div>
+                    <div class="tc-skeleton-lines">
+                      <div class="tc-skel" style="width:82%"></div>
+                      <div class="tc-skel" style="width:54%"></div>
+                    </div>
+                  </div>
+                  <div class="tc-bar"></div>
+                </div>
+              </div>
+
+              <!-- Tab 4: Start Page -->
+              <div class="tab-card">
+                <div class="tc-head">
+                  <div class="site-icon-18"><svg width="11" height="11"><use href="#ico-startpage"/></svg></div>
+                  <div class="tc-title">起始页</div>
+                  <div class="tc-close"><svg width="11" height="11"><use href="#ui-close"/></svg></div>
+                </div>
+                <div class="tc-body start-mini">
+                  <div style="font-family:var(--serif);font-size:12px;font-weight:700;color:var(--ink)">PhoneBrowser</div>
+                  <div class="mini-search-pill"></div>
+                  <div class="mini-grid-4">
+                    <div class="mini-grid-cell"><svg width="8.5" height="8.5"><use href="#ico-chatgpt"/></svg></div>
+                    <div class="mini-grid-cell"><svg width="8.5" height="8.5"><use href="#ico-grok"/></svg></div>
+                    <div class="mini-grid-cell"><svg width="8.5" height="8.5"><use href="#ico-claude"/></svg></div>
+                    <div class="mini-grid-cell"><svg width="8.5" height="8.5"><use href="#ico-gemini"/></svg></div>
+                    <div class="mini-grid-cell"><svg width="8.5" height="8.5"><use href="#ico-google"/></svg></div>
+                    <div class="mini-grid-cell"><svg width="8.5" height="8.5"><use href="#ico-perplexity"/></svg></div>
+                    <div class="mini-grid-cell"><svg width="8.5" height="8.5"><use href="#ico-deepseek"/></svg></div>
+                    <div class="mini-grid-cell"><svg width="8.5" height="8.5"><use href="#ico-youtube"/></svg></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="tg-bottom-bar">
+              <div class="tg-add-circle"><svg width="18" height="18"><use href="#ui-plus"/></svg></div>
+              <div class="tg-count">4 个标签页</div>
+              <div class="tg-done">完成</div>
+            </div>
+          </div>
+        </div>
+        <div class="gesture-bar"></div>
+      </div>
+      <div class="col-note">
+        <span class="cn-dot sky"></span>
+        <div><strong>标签快辨：</strong>标题栏菱点换为 18dp 官网标；起始页微缩体同步呈现迷你搜索条与 2×4 图标格。</div>
+      </div>
+    </div>
+
+    <!-- COL 2: BOOKMARK SHEET - LIST VIEW -->
+    <div class="phone-col">
+      <div class="phone-caption">
+        <div class="pc-main"><span class="pc-badge accent">图三 · 书签</span> 自定义书签抽屉（列表态）</div>
+        <div class="pc-sub">告别双字母块</div>
+      </div>
+      <div class="phone">
+        <div class="status-bar" style="background:rgba(23,23,23,0.30)">
+          <div class="sb-left"><span class="sb-time" style="color:rgba(23,23,23,0.75)">5:14</span></div>
+          <div class="sb-camera"></div>
+          <div class="sb-icons" style="color:rgba(23,23,23,0.75)"><span class="sb-vpn" style="border-color:rgba(23,23,23,0.65)">VPN</span><span>5G</span><span>100%</span></div>
+        </div>
+        <div class="screen-body">
+          <!-- Behind Web Page -->
+          <div class="web-backdrop-page">
+            <div class="wb-top">
+              <div class="wb-brand"><svg width="18" height="18"><use href="#ico-chatgpt"/></svg>ChatGPT 4o</div>
+              <span class="mini-badge neutral">US 代理中</span>
+            </div>
+            <div class="wb-msg">请帮我整理一份针对北美市场的静奢极简风产品落地页结构要点…</div>
+          </div>
+
+          <div class="sheet-scrim"></div>
+
+          <div class="bottom-sheet" style="height:644px">
+            <div class="sheet-handle"></div>
+            <div class="sh-header">
+              <div>
+                <div class="sh-title-row">
+                  <span class="sh-title">自定义书签</span>
+                  <span class="mini-badge emerald">已启用</span>
+                </div>
+                <div class="sh-sub">窗口 6 · 全局 2</div>
+              </div>
+              <div class="sh-close"><svg width="15" height="15"><use href="#ui-close"/></svg></div>
+            </div>
+
+            <div class="seg-ctrl">
+              <div class="seg-item active">当前窗口 (6)</div>
+              <div class="seg-item">全局书签 (2)</div>
+            </div>
+
+            <div class="bm-actions-row">
+              <div class="btn-soft-sky"><svg width="13.5" height="13.5"><use href="#ui-star"/></svg>收藏当前页</div>
+              <div class="btn-secondary"><svg width="13.5" height="13.5"><use href="#ui-plus"/></svg>添加</div>
+              <div class="btn-secondary"><svg width="13.5" height="13.5"><use href="#ui-import"/></svg>批量导入</div>
+            </div>
+
+            <div class="sd-card" style="flex:1;overflow:hidden">
+              <div class="sd-row">
+                <div class="site-icon-34"><svg width="19" height="19"><use href="#ico-chatgpt"/></svg></div>
+                <div class="sd-meta">
+                  <div class="sd-title">ChatGPT</div>
+                  <div class="sd-url">chatgpt.com</div>
+                </div>
+                <span class="mini-badge emerald">已登录</span>
+                <svg width="15" height="15" style="color:#A3A3A3"><use href="#ui-trash"/></svg>
+              </div>
+              <div class="sd-row">
+                <div class="site-icon-34"><svg width="19" height="19"><use href="#ico-claude"/></svg></div>
+                <div class="sd-meta">
+                  <div class="sd-title">Claude</div>
+                  <div class="sd-url">claude.ai</div>
+                </div>
+                <svg width="15" height="15" style="color:#A3A3A3"><use href="#ui-trash"/></svg>
+              </div>
+              <div class="sd-row">
+                <div class="site-icon-34"><svg width="19" height="19"><use href="#ico-perplexity"/></svg></div>
+                <div class="sd-meta">
+                  <div class="sd-title">Perplexity</div>
+                  <div class="sd-url">perplexity.ai</div>
+                </div>
+                <svg width="15" height="15" style="color:#A3A3A3"><use href="#ui-trash"/></svg>
+              </div>
+              <div class="sd-row">
+                <div class="site-icon-34"><svg width="19" height="19"><use href="#ico-deepseek"/></svg></div>
+                <div class="sd-meta">
+                  <div class="sd-title">DeepSeek</div>
+                  <div class="sd-url">chat.deepseek.com</div>
+                </div>
+                <svg width="15" height="15" style="color:#A3A3A3"><use href="#ui-trash"/></svg>
+              </div>
+              <div class="sd-row">
+                <div class="site-icon-34"><svg width="19" height="19"><use href="#ico-github"/></svg></div>
+                <div class="sd-meta">
+                  <div class="sd-title">GitHub</div>
+                  <div class="sd-url">github.com</div>
+                </div>
+                <svg width="15" height="15" style="color:#A3A3A3"><use href="#ui-trash"/></svg>
+              </div>
+              <div class="sd-row">
+                <div class="site-icon-34" style="background:var(--warm-sand);font-family:var(--serif);font-size:13px;font-weight:700;color:var(--ink)">S</div>
+                <div class="sd-meta">
+                  <div class="sd-title">Seller Central</div>
+                  <div class="sd-url">sellercentral.amazon.com</div>
+                </div>
+                <svg width="15" height="15" style="color:#A3A3A3"><use href="#ui-trash"/></svg>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="gesture-bar"></div>
+      </div>
+      <div class="col-note">
+        <span class="cn-dot sky"></span>
+        <div><strong>统一容器：</strong>34dp 官网图标替换原双字母块；未收录小众站先抓 favicon，失败则优雅回退衬线首字母。</div>
+      </div>
+    </div>
+
+    <!-- COL 3: BOOKMARK SHEET - QUICK ADD FORM STATE -->
+    <div class="phone-col">
+      <div class="phone-caption">
+        <div class="pc-main"><span class="pc-badge emerald">添加态</span> 书签抽屉 · 快速添加表单</div>
+        <div class="pc-sub">实时匹配官网图标</div>
+      </div>
+      <div class="phone">
+        <div class="status-bar" style="background:rgba(23,23,23,0.30)">
+          <div class="sb-left"><span class="sb-time" style="color:rgba(23,23,23,0.75)">5:14</span></div>
+          <div class="sb-camera"></div>
+          <div class="sb-icons" style="color:rgba(23,23,23,0.75)"><span class="sb-vpn" style="border-color:rgba(23,23,23,0.65)">VPN</span><span>5G</span><span>100%</span></div>
+        </div>
+        <div class="screen-body">
+          <div class="web-backdrop-page">
+            <div class="wb-top">
+              <div class="wb-brand"><svg width="18" height="18"><use href="#ico-chatgpt"/></svg>ChatGPT 4o</div>
+              <span class="mini-badge neutral">US 代理中</span>
+            </div>
+          </div>
+
+          <div class="sheet-scrim"></div>
+
+          <div class="bottom-sheet" style="height:688px">
+            <div class="sheet-handle"></div>
+            <div class="sh-header">
+              <div>
+                <div class="sh-title-row">
+                  <span class="sh-title">自定义书签</span>
+                  <span class="mini-badge emerald">已启用</span>
+                </div>
+                <div class="sh-sub">窗口 6 · 全局 2</div>
+              </div>
+              <div class="sh-close"><svg width="15" height="15"><use href="#ui-close"/></svg></div>
+            </div>
+
+            <div class="seg-ctrl">
+              <div class="seg-item active">当前窗口 (6)</div>
+              <div class="seg-item">全局书签 (2)</div>
+            </div>
+
+            <div class="bm-actions-row">
+              <div class="btn-soft-sky"><svg width="13.5" height="13.5"><use href="#ui-star"/></svg>收藏当前页</div>
+              <div class="btn-secondary active"><svg width="13.5" height="13.5"><use href="#ui-plus"/></svg>添加</div>
+              <div class="btn-secondary"><svg width="13.5" height="13.5"><use href="#ui-import"/></svg>批量导入</div>
+            </div>
+
+            <!-- Inline Quick Add Form with Live Brand Icon Preview -->
+            <div class="add-form-card">
+              <div class="af-preview-row">
+                <div class="site-icon-34" style="background:var(--paper)">
+                  <svg width="17" height="17"><use href="#ico-x"/></svg>
+                </div>
+                <div class="af-preview-meta">
+                  <div class="af-preview-title">X</div>
+                  <div class="af-preview-sub">已匹配官网图标</div>
+                </div>
+                <span class="mini-badge emerald">同步首页</span>
+              </div>
+
+              <div class="field-wrap">
+                <div class="field-label">书签名称</div>
+                <div class="field-input">X</div>
+              </div>
+              <div class="field-wrap">
+                <div class="field-label">网址 URL</div>
+                <div class="field-input mono focused">https://x.com<span class="sd-cursor" style="height:14px;margin-left:1px"></span></div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px">
+                <span style="font-size:11px;color:var(--ink3)">同步至起始页网格</span>
+                <div class="btn-primary-sm">保存书签</div>
+              </div>
+            </div>
+
+            <!-- Existing bookmarks peek below -->
+            <div class="sd-card" style="flex:1;overflow:hidden">
+              <div class="sd-row">
+                <div class="site-icon-34"><svg width="19" height="19"><use href="#ico-chatgpt"/></svg></div>
+                <div class="sd-meta">
+                  <div class="sd-title">ChatGPT</div>
+                  <div class="sd-url">chatgpt.com</div>
+                </div>
+                <svg width="15" height="15" style="color:#A3A3A3"><use href="#ui-trash"/></svg>
+              </div>
+              <div class="sd-row">
+                <div class="site-icon-34"><svg width="19" height="19"><use href="#ico-claude"/></svg></div>
+                <div class="sd-meta">
+                  <div class="sd-title">Claude</div>
+                  <div class="sd-url">claude.ai</div>
+                </div>
+                <svg width="15" height="15" style="color:#A3A3A3"><use href="#ui-trash"/></svg>
+              </div>
+              <div class="sd-row">
+                <div class="site-icon-34"><svg width="19" height="19"><use href="#ico-perplexity"/></svg></div>
+                <div class="sd-meta">
+                  <div class="sd-title">Perplexity</div>
+                  <div class="sd-url">perplexity.ai</div>
+                </div>
+                <svg width="15" height="15" style="color:#A3A3A3"><use href="#ui-trash"/></svg>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="gesture-bar"></div>
+      </div>
+      <div class="col-note">
+        <span class="cn-dot emerald"></span>
+        <div><strong>即时预览：</strong>输入网址即匹配内置官网矢量标（如 x.com），表单按钮与现有源码「保存书签」一字不差。</div>
+      </div>
+    </div>
+
+    <!-- COL 4: 8 OFFICIAL SVG ICON ZOOM PREVIEW & SPEC PANEL -->
+    <div class="spec-col">
+      <div class="phone-caption">
+        <div class="pc-main"><span class="pc-badge">矢量标规范</span> 8 大内置官网图标放大检视</div>
+        <div class="pc-sub">SVG 矢量直绘</div>
+      </div>
+      <div class="spec-panel">
+        <!-- Section 1: 8 Default Official Icons -->
+        <div>
+          <div class="sp-section-head" style="margin-bottom:13px">
+            <span class="sp-title">默认 8 入口矢量标</span>
+            <span class="sp-tag">24dp 视窗 · 52dp 容器</span>
+          </div>
+          <div class="icon-showcase-grid">
+            <div class="is-cell">
+              <div class="is-box"><svg width="34" height="34"><use href="#ico-chatgpt"/></svg></div>
+              <div class="is-name">ChatGPT</div>
+              <div class="is-hex">#171717</div>
+            </div>
+            <div class="is-cell">
+              <div class="is-box"><svg width="33" height="33"><use href="#ico-grok"/></svg></div>
+              <div class="is-name">Grok</div>
+              <div class="is-hex">#171717</div>
+            </div>
+            <div class="is-cell">
+              <div class="is-box"><svg width="34" height="34"><use href="#ico-claude"/></svg></div>
+              <div class="is-name">Claude</div>
+              <div class="is-hex">#D97757</div>
+            </div>
+            <div class="is-cell">
+              <div class="is-box"><svg width="33" height="33"><use href="#ico-gemini"/></svg></div>
+              <div class="is-name">Gemini</div>
+              <div class="is-hex">#4285F4→9B</div>
+            </div>
+            <div class="is-cell">
+              <div class="is-box"><svg width="32" height="32"><use href="#ico-google"/></svg></div>
+              <div class="is-name">Google</div>
+              <div class="is-hex">4-Color</div>
+            </div>
+            <div class="is-cell">
+              <div class="is-box"><svg width="33" height="33"><use href="#ico-perplexity"/></svg></div>
+              <div class="is-name">Perplexity</div>
+              <div class="is-hex">#1F808D</div>
+            </div>
+            <div class="is-cell">
+              <div class="is-box"><svg width="34" height="34"><use href="#ico-deepseek"/></svg></div>
+              <div class="is-name">DeepSeek</div>
+              <div class="is-hex">#4D6BFE</div>
+            </div>
+            <div class="is-cell">
+              <div class="is-box"><svg width="34" height="34"><use href="#ico-youtube"/></svg></div>
+              <div class="is-name">YouTube</div>
+              <div class="is-hex">#FF0000</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 2: Extended & Fallback Icons -->
+        <div>
+          <div class="sp-section-head" style="margin-bottom:11px">
+            <span class="sp-title">常用扩展与回退机制</span>
+            <span class="sp-tag">内置 → 抓取 → 首字母</span>
+          </div>
+          <div class="ext-icons-row">
+            <div class="is-cell">
+              <div class="ext-box"><svg width="26" height="26"><use href="#ico-github"/></svg></div>
+              <div class="is-name">GitHub</div>
+              <div class="is-hex">内置矢量</div>
+            </div>
+            <div class="is-cell">
+              <div class="ext-box"><svg width="23" height="23"><use href="#ico-x"/></svg></div>
+              <div class="is-name">X</div>
+              <div class="is-hex">内置矢量</div>
+            </div>
+            <div class="is-cell">
+              <div class="ext-box"><svg width="25" height="25"><use href="#ico-notion"/></svg></div>
+              <div class="is-name">Notion</div>
+              <div class="is-hex">内置矢量</div>
+            </div>
+            <div class="is-cell">
+              <div class="ext-box fallback">S</div>
+              <div class="is-name">未知站点</div>
+              <div class="is-hex">衬线回退</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 3: 3-Tier Container Size Scale -->
+        <div>
+          <div class="sp-section-head" style="margin-bottom:10px">
+            <span class="sp-title">三级容器尺寸标尺</span>
+            <span class="sp-tag">全端复用一套组件</span>
+          </div>
+          <div class="size-scale-card">
+            <div class="ss-item">
+              <div class="bm-tile" style="background:var(--paper)"><span class="login-pip"></span><svg width="26" height="26"><use href="#ico-claude"/></svg></div>
+              <div class="ss-meta"><strong>起始页网格</strong>52dp · R15</div>
+            </div>
+            <div class="ss-item">
+              <div class="site-icon-34" style="background:var(--paper)"><svg width="19" height="19"><use href="#ico-claude"/></svg></div>
+              <div class="ss-meta"><strong>书签抽屉</strong>34dp · R10</div>
+            </div>
+            <div class="ss-item">
+              <div class="site-icon-32" style="background:var(--paper)"><svg width="18" height="18"><use href="#ico-claude"/></svg></div>
+              <div class="ss-meta"><strong>搜索联想</strong>32dp · R9</div>
+            </div>
+            <div class="ss-item">
+              <div class="site-icon-18" style="background:var(--paper)"><svg width="12.5" height="12.5"><use href="#ico-claude"/></svg></div>
+              <div class="ss-meta"><strong>标签标题</strong>18dp · R5</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 4: Micro-Status & Secondary Label Rules -->
+        <div>
+          <div class="sp-section-head" style="margin-bottom:9px">
+            <span class="sp-title">状态徽章与二级标签</span>
+            <span class="sp-tag">严守 2~4 字铁律</span>
+          </div>
+          <div class="rule-list">
+            <div class="rule-item">
+              <span class="ri-l">起始页登录态微点</span>
+              <span class="ri-r"><span class="diamond emerald"></span>翡翠菱点 #10B981</span>
+            </div>
+            <div class="rule-item">
+              <span class="ri-l">搜索浮层状态徽章</span>
+              <span class="ri-r"><span class="mini-badge sky">已打开</span><span class="mini-badge emerald">已登录</span></span>
+            </div>
+            <div class="rule-item">
+              <span class="ri-l">起始页新增入口</span>
+              <span class="ri-r"><span class="mini-badge sky">+ 添加</span><span class="mini-badge neutral">虚线格</span></span>
+            </div>
+            <div class="rule-item">
+              <span class="ri-l">底色与极细描边</span>
+              <span class="ri-r" style="font-family:var(--mono);font-size:10.5px">#FAFAFA / 1dp #E8E8E8</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col-note">
+        <span class="cn-dot"></span>
+        <div><strong>研发落地：</strong>抽出统一 <code style="font-family:var(--mono)">SiteBrandIcon</code> 组件，覆盖起始页、搜索浮层、多标签卡与书签抽屉。</div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const b = params.get('board') || '1';
+  document.querySelectorAll('.board').forEach(el => el.classList.remove('active'));
+  const target = document.getElementById('board-' + b) || document.getElementById('board-1');
+  target.classList.add('active');
+</script>
+</body>
+</html>

@@ -54,12 +54,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phonebrowser.app.browser.QuickAccessEngine
 import com.phonebrowser.app.data.model.BookmarkItem
 import com.phonebrowser.app.data.model.BrowserHistoryEntry
 import com.phonebrowser.app.data.model.RoxyUtils
@@ -389,6 +391,10 @@ fun BookmarkManagerSheet(
     allowEditGlobal: Boolean,
     currentPageTitle: String = "",
     currentPageUrl: String = "",
+    initialShowAddForm: Boolean = false,
+    loggedInSiteKeys: Set<String> = emptySet(),
+    faviconLookup: (String) -> ImageBitmap? = { null },
+    onRequestFavicon: (String) -> Unit = {},
     onOpenUrl: ((String) -> Unit)? = null,
     onUpdateProfileBookmarks: (List<BookmarkItem>) -> Unit,
     onUpdateGlobalBookmarks: ((List<BookmarkItem>) -> Unit)? = null,
@@ -396,7 +402,7 @@ fun BookmarkManagerSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var scopeTab by remember { mutableIntStateOf(0) } // 0 = 当前窗口, 1 = 全局书签
-    var showAddForm by remember { mutableStateOf(false) }
+    var showAddForm by remember(initialShowAddForm) { mutableStateOf(initialShowAddForm) }
     var showImportForm by remember { mutableStateOf(false) }
     var newTitle by remember { mutableStateOf("") }
     var newUrl by remember { mutableStateOf("") }
@@ -428,9 +434,9 @@ fun BookmarkManagerSheet(
             SheetHeaderRow(
                 title = "自定义书签",
                 subtitle = "窗口 ${profileBookmarks.size} · 全局 ${globalBookmarks.size}",
-                badgeText = if (bookmarksEnabled) "已启用" else "未启用",
-                badgeBg = if (bookmarksEnabled) DiamondEmeraldSoft else Alabaster,
-                badgeFg = if (bookmarksEnabled) DiamondEmeraldText else InkTertiary,
+                badgeText = if (bookmarksEnabled) "仅自定义" else "已同步",
+                badgeBg = if (bookmarksEnabled) VertexSkySoft else DiamondEmeraldSoft,
+                badgeFg = if (bookmarksEnabled) VertexSky else DiamondEmeraldText,
                 onDismiss = onDismiss
             )
 
@@ -512,29 +518,104 @@ fun BookmarkManagerSheet(
                 )
             }
 
-            // Add Single Bookmark Form
+            // Add Single Bookmark Form (with live official icon preview)
             AnimatedVisibility(visible = showAddForm && canEditActive) {
-                SwissCard(shape = RoundedCornerShape(14.dp), containerColor = Alabaster) {
+                val previewNormalizedUrl = ProfileBrowserDataStore.normalizeBookmarkUrl(newUrl)
+                val previewTitle = newTitle.trim().ifBlank {
+                    ProfileBrowserDataStore.extractHost(previewNormalizedUrl).removePrefix("www.").ifBlank { "新快捷站点" }
+                }
+                val previewBuiltIn = if (previewNormalizedUrl.isNotBlank()) {
+                    QuickAccessEngine.matchBuiltInBrand(previewNormalizedUrl)
+                } else null
+                val previewBitmap = if (previewNormalizedUrl.isNotBlank()) faviconLookup(previewNormalizedUrl) else null
+                val previewMatched = previewBuiltIn != null || previewBitmap != null
+
+                SwissCard(shape = RoundedCornerShape(15.dp), containerColor = Alabaster) {
                     Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SiteBrandIcon(
+                                url = previewNormalizedUrl,
+                                title = previewTitle,
+                                containerSize = 34.dp,
+                                cornerRadius = 10.dp,
+                                iconSize = 18.dp,
+                                containerColor = PaperWhite,
+                                faviconBitmap = previewBitmap,
+                                onRequestFavicon = onRequestFavicon
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = previewTitle,
+                                    color = InkPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = when {
+                                        previewNormalizedUrl.isBlank() -> "输入网址自动匹配图标"
+                                        previewMatched -> "已匹配官网图标"
+                                        else -> "保存后自动抓取图标"
+                                    },
+                                    color = if (previewMatched) DiamondEmeraldText else InkTertiary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (scopeTab == 0) {
+                                Surface(
+                                    color = DiamondEmeraldSoft,
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = "同步首页",
+                                        color = DiamondEmeraldText,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp)
+                                    )
+                                }
+                            }
+                        }
+                        InsetDivider(startIndent = 0.dp)
                         CompactTextField(
                             value = newTitle,
                             onValueChange = { newTitle = it },
                             label = "书签名称",
-                            placeholder = "例如 Seller Central"
+                            placeholder = "例如 GitHub"
                         )
                         CompactTextField(
                             value = newUrl,
                             onValueChange = { newUrl = it },
                             label = "网址 URL",
-                            placeholder = "https://sellercentral.amazon.com"
+                            placeholder = "https://github.com"
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Text(
+                                text = if (scopeTab == 0) "同步至起始页网格" else "全环境共享书签",
+                                color = InkTertiary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             VertexPrimaryButton(
                                 text = "保存书签",
                                 onClick = {
@@ -552,6 +633,7 @@ fun BookmarkManagerSheet(
                                     )
                                     if (scopeTab == 0) onUpdateProfileBookmarks(merged)
                                     else onUpdateGlobalBookmarks?.invoke(merged)
+                                    onRequestFavicon(url)
                                     newTitle = ""
                                     newUrl = ""
                                     showAddForm = false
@@ -637,6 +719,8 @@ fun BookmarkManagerSheet(
                     ) {
                         itemsIndexed(activeList, key = { _, bm -> bm.id }) { idx, bm ->
                             if (idx > 0) InsetDivider()
+                            val bmSiteKey = QuickAccessEngine.siteKeyForUrl(bm.url)
+                            val isLoggedIn = bmSiteKey.isNotEmpty() && bmSiteKey in loggedInSiteKeys
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -648,21 +732,15 @@ fun BookmarkManagerSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(Alabaster)
-                                        .border(1.dp, SwissLine, RoundedCornerShape(9.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = ProfileBrowserDataStore.buildBookmarkMonogram(bm.title, bm.url),
-                                        color = InkPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                SiteBrandIcon(
+                                    url = bm.url,
+                                    title = bm.title,
+                                    containerSize = 34.dp,
+                                    cornerRadius = 10.dp,
+                                    iconSize = 19.dp,
+                                    faviconBitmap = faviconLookup(bm.url),
+                                    onRequestFavicon = onRequestFavicon
+                                )
                                 Column(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -676,13 +754,28 @@ fun BookmarkManagerSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = bm.url.removePrefix("https://").removePrefix("http://").removePrefix("www."),
+                                        text = bm.url.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/'),
                                         color = InkTertiary,
                                         fontFamily = AtelierMonoFamily,
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                                if (isLoggedIn) {
+                                    Surface(
+                                        color = DiamondEmeraldSoft,
+                                        shape = CircleShape
+                                    ) {
+                                        Text(
+                                            text = "已登录",
+                                            color = DiamondEmeraldText,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                                 if (canEditActive) {
                                     Box(

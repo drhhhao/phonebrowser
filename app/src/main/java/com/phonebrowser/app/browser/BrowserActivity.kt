@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
@@ -44,6 +45,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +57,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -70,6 +73,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBackIos
@@ -84,6 +89,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.NorthWest
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Refresh
@@ -102,11 +108,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -115,11 +123,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -128,9 +143,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -146,6 +163,7 @@ import com.phonebrowser.app.data.model.SavedLoginEntry
 import com.phonebrowser.app.data.model.SavedTabRecord
 import com.phonebrowser.app.data.model.SearchEngine
 import com.phonebrowser.app.data.storage.ProfileBrowserDataStore
+import com.phonebrowser.app.data.storage.ProfileFaviconCache
 import com.phonebrowser.app.proxy.ControlStatusResponse
 import com.phonebrowser.app.ui.components.AtelierMotion
 import com.phonebrowser.app.ui.components.BookmarkManagerSheet
@@ -157,9 +175,12 @@ import com.phonebrowser.app.ui.components.CrosshairFrame
 import com.phonebrowser.app.ui.components.DiamondDot
 import com.phonebrowser.app.ui.components.InsetDivider
 import com.phonebrowser.app.ui.components.LiquidGlassSurface
+import com.phonebrowser.app.ui.components.SearchEngineMicroIcon
+import com.phonebrowser.app.ui.components.SiteBrandIcon
 import com.phonebrowser.app.ui.components.SwissCard
 import com.phonebrowser.app.ui.components.VertexPrimaryButton
 import com.phonebrowser.app.ui.components.VertexSecondaryButton
+import com.phonebrowser.app.ui.components.builtInBrandDrawableRes
 import com.phonebrowser.app.ui.components.countryCodeToFlagEmoji
 import com.phonebrowser.app.ui.components.springClickable
 import com.phonebrowser.app.ui.theme.Alabaster
@@ -228,13 +249,6 @@ data class BrowserTabItem(
     val isPendingLazyRestore: Boolean = false
 )
 
-private data class StartPageBookmark(
-    val code: String,
-    val label: String,
-    val url: String,
-    val accent: Color
-)
-
 private data class PendingPermissionPrompt(
     val host: String,
     val title: String,
@@ -291,6 +305,7 @@ open class BrowserActivity : ComponentActivity() {
     private var accountPassword: String = ""
     private var accountTotpSecret: String = ""
     private lateinit var dataStore: ProfileBrowserDataStore
+    private lateinit var faviconCache: ProfileFaviconCache
     private lateinit var cookieSyncCoordinator: BrowserCookieSyncCoordinator
 
     private val tabs = mutableStateListOf<BrowserTabItem>()
@@ -299,6 +314,10 @@ open class BrowserActivity : ComponentActivity() {
     private val profileBookmarks = mutableStateListOf<BookmarkItem>()
     private val globalBookmarks = mutableStateListOf<BookmarkItem>()
     private val savedLogins = mutableStateListOf<SavedLoginEntry>()
+    private val faviconBitmaps = mutableStateMapOf<String, ImageBitmap>()
+    private val requestedFaviconHosts = HashSet<String>()
+    private var loggedInSiteKeys by mutableStateOf<Set<String>>(emptySet())
+    private var latestCookieMetas: List<CookieMeta> = emptyList()
     private var activeTabIndex by mutableIntStateOf(0)
     private var currentPayload by mutableStateOf<RuntimePayloadForExtension?>(null)
     private var liveStatus by mutableStateOf<ControlStatusResponse?>(null)
@@ -332,6 +351,7 @@ open class BrowserActivity : ComponentActivity() {
     private var pendingExitCookieSyncCallback: ((String?) -> Unit)? = null
     private var exitCookieSyncTimeoutRunnable: Runnable? = null
     private var startupCookieImportFallbackRunnable: Runnable? = null
+    private var cookieSummaryRefreshRunnable: Runnable? = null
 
     private val keepTabsOnClose: Boolean get() = currentPayload?.preferences?.keepTabsOnClose ?: true
     private val saveHistoryEnabled: Boolean get() = currentPayload?.preferences?.saveHistory ?: true
@@ -389,6 +409,7 @@ open class BrowserActivity : ComponentActivity() {
         proxyModeLabel = intent.getStringExtra(EXTRA_PROXY_MODE).orEmpty()
 
         dataStore = ProfileBrowserDataStore(filesDir, profileId)
+        faviconCache = ProfileFaviconCache(filesDir, profileId)
         cookieSyncCoordinator = BrowserCookieSyncCoordinator(initialSavedCookies)
         val loadedHistory = dataStore.loadHistory()
         historyEntries.clear()
@@ -409,6 +430,7 @@ open class BrowserActivity : ComponentActivity() {
             runCatching { json.decodeFromString<List<BookmarkItem>>(globalBookmarksJson) }
                 .onSuccess { globalBookmarks.addAll(ProfileBrowserDataStore.mergeBookmarks(it, emptyList())) }
         }
+        preloadCachedFaviconsAsync()
 
         val initialExitIp = intent.getStringExtra(EXTRA_EXIT_IP).orEmpty()
         val initialCountry = intent.getStringExtra(EXTRA_EXIT_COUNTRY).orEmpty()
@@ -813,6 +835,7 @@ open class BrowserActivity : ComponentActivity() {
                 )) {
                     BrowserCookieSyncCoordinator.ConfigAppliedAction.OpenTabsImmediately -> {
                         openInitialTabIfNeeded()
+                        requestCookieSummary(debounced = false)
                     }
                     is BrowserCookieSyncCoordinator.ConfigAppliedAction.SendStartupImport -> {
                         dispatchStartupCookieImport(action.requestId, action.cookiesJson)
@@ -878,12 +901,18 @@ open class BrowserActivity : ComponentActivity() {
                         if (!pendingStartUrlLoaded) {
                             openInitialTabIfNeeded()
                         }
+                        if (startupRes.ok) {
+                            requestCookieSummary(debounced = false)
+                        }
                         if (silent) return
                     }
                     BrowserCookieSyncCoordinator.StartupImportResult.Ignored -> {
                         val manualRes = cookieSyncCoordinator.onManualImportResponse(reqId, ok)
                         manualRes.payloadToPersist?.let { confirmedJson ->
                             markAndPersistCookiesAsync(confirmedJson)
+                        }
+                        if (ok) {
+                            requestCookieSummary(debounced = false)
                         }
                     }
                 }
@@ -893,6 +922,44 @@ open class BrowserActivity : ComponentActivity() {
                     cookieStatusMsg = "已写入 $cnt 条 Cookie，刷新生效"
                 } else {
                     cookieStatusMsg = "导入失败: ${obj.optString("error")}"
+                }
+            }
+            "COOKIE_SUMMARY" -> {
+                if (!obj.optBoolean("ok")) return
+                val arr = obj.optJSONArray("cookies") ?: return
+                val parsed = ArrayList<CookieMeta>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val exp = item.optDouble("expirationDate", 0.0)
+                    parsed.add(
+                        CookieMeta(
+                            domain = item.optString("domain"),
+                            name = item.optString("name"),
+                            expirationDate = if (exp > 0.0) exp else null,
+                            hasValue = item.optBoolean("hasValue", true)
+                        )
+                    )
+                }
+                latestCookieMetas = parsed
+                recomputeLoggedInSiteKeys()
+            }
+            "FAVICON_FETCHED" -> {
+                if (!obj.optBoolean("ok")) return
+                val rawUrl = obj.optString("url")
+                val dataUrl = obj.optString("dataUrl")
+                val hostKey = obj.optString("host").ifBlank {
+                    ProfileFaviconCache.normalizeFaviconHost(rawUrl)
+                }
+                if (hostKey.isBlank() || dataUrl.isBlank()) return
+                runIo {
+                    val savedBytes = faviconCache.saveDataUrl(rawUrl.ifBlank { "https://$hostKey" }, dataUrl)
+                        ?: return@runIo
+                    val bmp = runCatching {
+                        BitmapFactory.decodeByteArray(savedBytes, 0, savedBytes.size)?.asImageBitmap()
+                    }.getOrNull() ?: return@runIo
+                    mainHandler.post {
+                        faviconBitmaps[hostKey] = bmp
+                    }
                 }
             }
         }
@@ -1227,6 +1294,12 @@ open class BrowserActivity : ComponentActivity() {
             override fun onPageStop(s: GeckoSession, success: Boolean) {
                 updateTab(tabId) { it.copy(isLoading = false, progress = 100) }
                 schedulePersistTabs()
+                if (success) {
+                    requestCookieSummary(debounced = true)
+                    tabs.firstOrNull { it.id == tabId }
+                        ?.takeIf { !it.isStartPage && it.url.isNotBlank() }
+                        ?.let { requestFaviconIfNeeded(it.url) }
+                }
             }
 
             override fun onSessionStateChange(s: GeckoSession, sessionState: GeckoSession.SessionState) {
@@ -1468,6 +1541,142 @@ open class BrowserActivity : ComponentActivity() {
         schedulePersistTabs()
     }
 
+    private fun buildOpenTabRefs(): List<OpenTabRef> =
+        tabs.mapIndexed { idx, item ->
+            OpenTabRef(index = idx, url = item.url, isStartPage = item.isStartPage)
+        }
+
+    private fun openQuickAccessSite(targetUrl: String) {
+        when (val action = QuickAccessEngine.resolveQuickAccessAction(
+            targetUrl = targetUrl,
+            openTabs = buildOpenTabRefs(),
+            historyEntries = historyEntries.toList(),
+            loggedInSiteKeys = loggedInSiteKeys
+        )) {
+            is QuickAccessAction.SwitchToTab -> switchToTab(action.tabIndex)
+            is QuickAccessAction.LoadUrl -> loadUrlInActiveTab(action.url)
+        }
+    }
+
+    private fun openHistoryUrl(historyUrl: String) {
+        when (val action = QuickAccessEngine.resolveHistoryItemAction(
+            historyUrl = historyUrl,
+            openTabs = buildOpenTabRefs()
+        )) {
+            is QuickAccessAction.SwitchToTab -> switchToTab(action.tabIndex)
+            is QuickAccessAction.LoadUrl -> loadUrlInActiveTab(action.url)
+        }
+    }
+
+    private fun preloadCachedFaviconsAsync() {
+        val urls = buildList {
+            profileBookmarks.forEach { add(it.url) }
+            globalBookmarks.forEach { add(it.url) }
+            historyEntries.forEach { add(it.url) }
+            tabs.forEach { if (!it.isStartPage && it.url.isNotBlank()) add(it.url) }
+        }
+        if (urls.isEmpty()) return
+        runIo {
+            val loaded = faviconCache.loadAllForHosts(urls)
+            if (loaded.isEmpty()) return@runIo
+            val decoded = LinkedHashMap<String, ImageBitmap>(loaded.size)
+            for ((hostKey, bytes) in loaded) {
+                runCatching {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                }.getOrNull()?.let { decoded[hostKey] = it }
+            }
+            if (decoded.isNotEmpty()) {
+                mainHandler.post {
+                    decoded.forEach { (k, bmp) -> faviconBitmaps[k] = bmp }
+                }
+            }
+        }
+    }
+
+    private fun lookupFaviconBitmap(rawUrl: String): ImageBitmap? {
+        val hostKey = ProfileFaviconCache.normalizeFaviconHost(rawUrl)
+        if (hostKey.isEmpty()) return null
+        return faviconBitmaps[hostKey]
+    }
+
+    private fun requestFaviconIfNeeded(rawUrl: String) {
+        if (shuttingDown || !extensionApplied) return
+        if (QuickAccessEngine.matchBuiltInBrand(rawUrl) != null) return
+        val normalized = ProfileBrowserDataStore.normalizeBookmarkUrl(rawUrl)
+        if (normalized.isBlank()) return
+        val hostKey = ProfileFaviconCache.normalizeFaviconHost(normalized)
+        if (hostKey.isBlank() || faviconBitmaps.containsKey(hostKey)) return
+        if (!requestedFaviconHosts.add(hostKey)) return
+
+        runIo {
+            val cachedBytes = faviconCache.loadPngBytes(normalized)
+            if (cachedBytes != null) {
+                val bmp = runCatching {
+                    BitmapFactory.decodeByteArray(cachedBytes, 0, cachedBytes.size)?.asImageBitmap()
+                }.getOrNull()
+                if (bmp != null) {
+                    mainHandler.post { faviconBitmaps[hostKey] = bmp }
+                    return@runIo
+                }
+            }
+            mainHandler.post {
+                val port = nativeExtPort ?: run {
+                    requestedFaviconHosts.remove(hostKey)
+                    return@post
+                }
+                if (shuttingDown || liveStatus?.lastError != null) {
+                    requestedFaviconHosts.remove(hostKey)
+                    return@post
+                }
+                runCatching {
+                    port.postMessage(JSONObject().apply {
+                        put("type", "FETCH_FAVICON")
+                        put("requestId", UUID.randomUUID().toString())
+                        put("host", hostKey)
+                        put("url", normalized)
+                    })
+                }.onFailure {
+                    requestedFaviconHosts.remove(hostKey)
+                }
+            }
+        }
+    }
+
+    private fun recomputeLoggedInSiteKeys() {
+        val knownUrls = buildList {
+            profileBookmarks.forEach { add(it.url) }
+            globalBookmarks.forEach { add(it.url) }
+            historyEntries.forEach { add(it.url) }
+            tabs.forEach { if (!it.isStartPage && it.url.isNotBlank()) add(it.url) }
+        }
+        loggedInSiteKeys = QuickAccessEngine.detectLoggedInSiteKeys(
+            cookies = latestCookieMetas,
+            knownUrls = knownUrls
+        )
+    }
+
+    private fun requestCookieSummary(debounced: Boolean = false) {
+        if (shuttingDown || !extensionApplied) return
+        cookieSummaryRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        val task = Runnable {
+            cookieSummaryRefreshRunnable = null
+            val port = nativeExtPort ?: return@Runnable
+            if (shuttingDown) return@Runnable
+            runCatching {
+                port.postMessage(JSONObject().apply {
+                    put("type", "GET_COOKIE_SUMMARY")
+                    put("requestId", UUID.randomUUID().toString())
+                })
+            }
+        }
+        if (debounced) {
+            cookieSummaryRefreshRunnable = task
+            mainHandler.postDelayed(task, 350L)
+        } else {
+            task.run()
+        }
+    }
+
     private fun updateTab(tabId: String, transform: (BrowserTabItem) -> BrowserTabItem) {
         val idx = tabs.indexOfFirst { it.id == tabId }
         if (idx >= 0) {
@@ -1636,6 +1845,8 @@ open class BrowserActivity : ComponentActivity() {
         val normalized = ProfileBrowserDataStore.mergeBookmarks(updated, emptyList())
         profileBookmarks.clear()
         profileBookmarks.addAll(normalized)
+        recomputeLoggedInSiteKeys()
+        preloadCachedFaviconsAsync()
         if (controlPort <= 0) return
         val payloadStr = json.encodeToString(normalized)
         ioExecutor.execute {
@@ -1797,6 +2008,8 @@ open class BrowserActivity : ComponentActivity() {
         dismissAllPendingPrompts()
         cancelExtensionBootTimers()
         cancelStartupCookieImportFallback()
+        cookieSummaryRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        cookieSummaryRefreshRunnable = null
         persistTabsRunnable?.let { mainHandler.removeCallbacks(it) }
         persistTabsRunnable = null
         runCatching { unregisterReceiver(closeSlotReceiver) }
@@ -1880,6 +2093,8 @@ open class BrowserActivity : ComponentActivity() {
         super.onDestroy()
         cancelExtensionBootTimers()
         cancelStartupCookieImportFallback()
+        cookieSummaryRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        cookieSummaryRefreshRunnable = null
         persistTabsRunnable?.let { mainHandler.removeCallbacks(it) }
         persistTabsRunnable = null
         if (!shuttingDown) {
@@ -1929,6 +2144,7 @@ open class BrowserActivity : ComponentActivity() {
         var showCookieDialog by remember { mutableStateOf(false) }
         var showHistorySheet by remember { mutableStateOf(false) }
         var showBookmarkSheet by remember { mutableStateOf(false) }
+        var openBookmarkAddForm by remember { mutableStateOf(false) }
         var showPasswordSheet by remember { mutableStateOf(false) }
         var showCloseConfirm by remember { mutableStateOf(false) }
         var showCheckSitesInSheet by remember { mutableStateOf(false) }
@@ -1962,37 +2178,33 @@ open class BrowserActivity : ComponentActivity() {
             }
         }
 
-        val builtInBookmarks = remember {
-            listOf(
-                StartPageBookmark("BL", "BrowserLeaks", "https://browserleaks.com/ip", InkPrimary),
-                StartPageBookmark("PS", "Pixelscan", "https://pixelscan.net", VertexSky),
-                StartPageBookmark("IP", "Iphey", "https://iphey.com", DiamondEmerald),
-                StartPageBookmark("CJ", "CreepJS", "https://abrahamjuliot.github.io/creepjs/", DiamondViolet),
-                StartPageBookmark("WH", "Whoer", "https://whoer.net", VertexSky),
-                StartPageBookmark("TT", "TikTok", "https://www.tiktok.com", InkPrimary),
-                StartPageBookmark("AZ", "Amazon", "https://www.amazon.com", DiamondAmber),
-                StartPageBookmark("G", "Google", "https://www.google.com", VertexSky)
-            )
+        LaunchedEffect(showAddressOverlay, tab?.isStartPage, extensionApplied) {
+            if (extensionApplied && (showAddressOverlay || tab?.isStartPage == true)) {
+                requestCookieSummary(debounced = false)
+            }
         }
+
         val mergedCustomBookmarks = ProfileBrowserDataStore.mergeBookmarks(
             profileBookmarks.toList(),
             globalBookmarks.toList()
         )
-        val accentPalette = remember {
-            listOf(InkPrimary, VertexSky, DiamondEmerald, DiamondViolet, DiamondAmber)
-        }
-        val quickBookmarks = if (enableBookmarks) {
-            mergedCustomBookmarks.mapIndexed { idx, bm ->
-                StartPageBookmark(
-                    code = ProfileBrowserDataStore.buildBookmarkMonogram(bm.title, bm.url),
-                    label = bm.title,
-                    url = bm.url,
-                    accent = accentPalette[idx % accentPalette.size]
-                )
-            }
-        } else {
-            builtInBookmarks
-        }
+        val quickSites = QuickAccessEngine.buildQuickAccessSites(
+            enableCustomBookmarksOnly = enableBookmarks,
+            profileBookmarks = profileBookmarks.toList(),
+            globalBookmarks = globalBookmarks.toList()
+        )
+        val hasCustomAddedSites = mergedCustomBookmarks.isNotEmpty()
+        val openTabSiteKeys = tabs
+            .asSequence()
+            .filter { !it.isStartPage && it.url.isNotBlank() }
+            .map { QuickAccessEngine.siteKeyForUrl(it.url) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val openTabCanonicalUrls = tabs
+            .asSequence()
+            .filter { !it.isStartPage && it.url.isNotBlank() }
+            .mapNotNull { ProfileBrowserDataStore.canonicalizeHttpUrlForMatch(it.url) }
+            .toSet()
         val normalizedActiveUrl = if (tab != null && !tab.isStartPage) {
             ProfileBrowserDataStore.normalizeBookmarkUrl(tab.url)
         } else ""
@@ -2050,10 +2262,24 @@ open class BrowserActivity : ComponentActivity() {
                             profileName = profileName,
                             liveStatus = st,
                             proxyModeLabel = proxyModeLabel,
-                            bookmarks = quickBookmarks,
-                            customBookmarksEnabled = enableBookmarks,
-                            onSelectUrl = { loadUrlInActiveTab(it) },
-                            onManageBookmarks = { showBookmarkSheet = true },
+                            searchEngine = activeSearchEngine,
+                            sites = quickSites,
+                            customBookmarksOnly = enableBookmarks,
+                            hasCustomAddedSites = hasCustomAddedSites,
+                            loggedInSiteKeys = loggedInSiteKeys,
+                            openTabSiteKeys = openTabSiteKeys,
+                            faviconLookup = ::lookupFaviconBitmap,
+                            onRequestFavicon = ::requestFaviconIfNeeded,
+                            onOpenSearch = { showAddressOverlay = true },
+                            onSelectSite = { openQuickAccessSite(it) },
+                            onAddQuickSite = {
+                                openBookmarkAddForm = true
+                                showBookmarkSheet = true
+                            },
+                            onManageBookmarks = {
+                                openBookmarkAddForm = false
+                                showBookmarkSheet = true
+                            },
                             onOpenShield = { showInspector = true }
                         )
                     }
@@ -2452,34 +2678,50 @@ open class BrowserActivity : ComponentActivity() {
                 }
             }
 
-            // ==================== 3. FULL-SCREEN ADDRESS INPUT OVERLAY ====================
-            AnimatedVisibility(
+            // ==================== 3. PULL-DOWN ADDRESS SEARCH SUGGESTION DRAWER ====================
+            AddressSearchOverlay(
                 visible = showAddressOverlay,
-                enter = fadeIn(tween(160)),
-                exit = fadeOut(tween(140))
-            ) {
-                AddressSearchOverlay(
-                    initialUrl = if (tab?.isStartPage == true) "" else tab?.url.orEmpty(),
-                    bookmarks = quickBookmarks,
-                    customBookmarksEnabled = enableBookmarks,
-                    historyEntries = historyEntries.toList(),
-                    saveHistoryEnabled = saveHistoryEnabled,
-                    onSubmit = { target ->
-                        keyboard?.hide()
-                        showAddressOverlay = false
-                        loadUrlInActiveTab(target)
-                    },
-                    onOpenHistory = {
-                        keyboard?.hide()
-                        showAddressOverlay = false
-                        showHistorySheet = true
-                    },
-                    onDismiss = {
-                        keyboard?.hide()
-                        showAddressOverlay = false
-                    }
-                )
-            }
+                initialUrl = if (tab?.isStartPage == true) "" else tab?.url.orEmpty(),
+                sites = quickSites,
+                customBookmarksOnly = enableBookmarks,
+                historyEntries = historyEntries.toList(),
+                saveHistoryEnabled = saveHistoryEnabled,
+                loggedInSiteKeys = loggedInSiteKeys,
+                openTabSiteKeys = openTabSiteKeys,
+                openTabCanonicalUrls = openTabCanonicalUrls,
+                faviconLookup = ::lookupFaviconBitmap,
+                onRequestFavicon = ::requestFaviconIfNeeded,
+                onSubmitQuery = { target ->
+                    keyboard?.hide()
+                    showAddressOverlay = false
+                    loadUrlInActiveTab(target)
+                },
+                onSelectSite = { siteUrl ->
+                    keyboard?.hide()
+                    showAddressOverlay = false
+                    openQuickAccessSite(siteUrl)
+                },
+                onSelectHistory = { historyUrl ->
+                    keyboard?.hide()
+                    showAddressOverlay = false
+                    openHistoryUrl(historyUrl)
+                },
+                onManageBookmarks = {
+                    keyboard?.hide()
+                    showAddressOverlay = false
+                    openBookmarkAddForm = false
+                    showBookmarkSheet = true
+                },
+                onOpenHistory = {
+                    keyboard?.hide()
+                    showAddressOverlay = false
+                    showHistorySheet = true
+                },
+                onDismiss = {
+                    keyboard?.hide()
+                    showAddressOverlay = false
+                }
+            )
 
             // ==================== 4. BLURRED SEA ARCHITECTURAL 2-COLUMN TAB GRID ====================
             AnimatedVisibility(
@@ -2492,6 +2734,8 @@ open class BrowserActivity : ComponentActivity() {
                     liveStatus = st,
                     tabs = tabs,
                     activeIndex = activeTabIndex,
+                    faviconLookup = ::lookupFaviconBitmap,
+                    onRequestFavicon = ::requestFaviconIfNeeded,
                     onSelectTab = { idx ->
                         switchToTab(idx)
                         showTabsGrid = false
@@ -2821,6 +3065,7 @@ open class BrowserActivity : ComponentActivity() {
                                 modifier = Modifier.weight(1f)
                             ) {
                                 showInspector = false
+                                openBookmarkAddForm = false
                                 showBookmarkSheet = true
                             }
                             ShieldActionTile(
@@ -3201,9 +3446,16 @@ open class BrowserActivity : ComponentActivity() {
                 allowEditGlobal = false,
                 currentPageTitle = if (tab?.isStartPage == true) "" else tab?.title.orEmpty(),
                 currentPageUrl = normalizedActiveUrl,
-                onOpenUrl = { url -> loadUrlInActiveTab(url) },
+                initialShowAddForm = openBookmarkAddForm,
+                loggedInSiteKeys = loggedInSiteKeys,
+                faviconLookup = ::lookupFaviconBitmap,
+                onRequestFavicon = ::requestFaviconIfNeeded,
+                onOpenUrl = { url -> openQuickAccessSite(url) },
                 onUpdateProfileBookmarks = { updated -> updateAndSyncProfileBookmarks(updated) },
-                onDismiss = { showBookmarkSheet = false }
+                onDismiss = {
+                    showBookmarkSheet = false
+                    openBookmarkAddForm = false
+                }
             )
         }
 
@@ -3420,20 +3672,30 @@ open class BrowserActivity : ComponentActivity() {
 }
 
 /**
- * Clean Pure-White Swiss Editorial Start Page with Crosshair-framed bookmark matrix & live flag pill.
+ * Clean Pure-White Swiss Editorial Start Page with Center Hero Search Pill,
+ * Crosshair-framed official-icon AI/Web matrix, direct custom add entry & live flag pill.
  */
 @Composable
 private fun AtelierStartPageView(
     profileName: String,
     liveStatus: ControlStatusResponse?,
     proxyModeLabel: String,
-    bookmarks: List<StartPageBookmark>,
-    customBookmarksEnabled: Boolean,
-    onSelectUrl: (String) -> Unit,
+    searchEngine: SearchEngine,
+    sites: List<QuickAccessSite>,
+    customBookmarksOnly: Boolean,
+    hasCustomAddedSites: Boolean,
+    loggedInSiteKeys: Set<String>,
+    openTabSiteKeys: Set<String>,
+    faviconLookup: (String) -> ImageBitmap?,
+    onRequestFavicon: (String) -> Unit,
+    onOpenSearch: () -> Unit,
+    onSelectSite: (String) -> Unit,
+    onAddQuickSite: () -> Unit,
     onManageBookmarks: () -> Unit,
     onOpenShield: () -> Unit
 ) {
     val flag = remember(liveStatus?.countryCode) { countryCodeToFlagEmoji(liveStatus?.countryCode) }
+    val showTrailingAddTile = hasCustomAddedSites || (customBookmarksOnly && sites.isNotEmpty())
 
     Box(
         modifier = Modifier
@@ -3446,7 +3708,7 @@ private fun AtelierStartPageView(
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(top = 18.dp, bottom = 128.dp),
+                .padding(top = 14.dp, bottom = 128.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Top Live Profile & Flag Status Pill
@@ -3489,7 +3751,7 @@ private fun AtelierStartPageView(
                 }
             }
 
-            Spacer(Modifier.height(44.dp))
+            Spacer(Modifier.height(if (hasCustomAddedSites) 24.dp else 28.dp))
 
             // Editorial Serif Wordmark
             Text(
@@ -3500,15 +3762,66 @@ private fun AtelierStartPageView(
                 letterSpacing = (-0.6).sp,
                 color = InkPrimary
             )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = "独立内核 · 静谧浏览",
-                color = InkTertiary,
-                fontSize = 12.5.sp,
-                letterSpacing = 0.8.sp
-            )
 
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(18.dp))
+
+            // Center Hero Search Pill (replaces subtitle, opens pull-down suggestion drawer)
+            Surface(
+                color = PaperWhite,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, Color(0xFFDFDFDF)),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .springClickable(haptic = true, onClick = onOpenSearch)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 16.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = "搜索",
+                        tint = InkSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "搜索或输入网址",
+                        color = InkTertiary,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        color = Alabaster,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, SwissLine)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .padding(horizontal = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SearchEngineMicroIcon(engine = searchEngine, size = 13.dp)
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = null,
+                                tint = InkTertiary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(if (hasCustomAddedSites) 20.dp else 22.dp))
 
             // Swiss Quick-Access Matrix framed with Vertex `+` crosshairs
             CrosshairFrame(modifier = Modifier.fillMaxWidth()) {
@@ -3520,25 +3833,54 @@ private fun AtelierStartPageView(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .padding(horizontal = 15.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        if (customBookmarksEnabled) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "自定义书签",
-                                    color = InkTertiary,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (customBookmarksOnly) "自定义书签" else "快捷访问",
+                                color = InkTertiary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (!customBookmarksOnly && !hasCustomAddedSites) {
+                                Surface(
+                                    color = VertexSkySoft,
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, Color(0x242563EB)),
+                                    modifier = Modifier.springClickable(haptic = true, onClick = onAddQuickSite)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 7.dp, end = 9.dp, top = 3.dp, bottom = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Add,
+                                            contentDescription = "添加站点",
+                                            tint = VertexSky,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "添加",
+                                            color = VertexSky,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            } else {
                                 Text(
                                     text = "管理 ›",
                                     color = VertexSky,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
@@ -3548,7 +3890,7 @@ private fun AtelierStartPageView(
                             }
                         }
 
-                        if (customBookmarksEnabled && bookmarks.isEmpty()) {
+                        if (customBookmarksOnly && sites.isEmpty()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -3565,55 +3907,97 @@ private fun AtelierStartPageView(
                                 VertexSecondaryButton(
                                     text = "添加书签",
                                     icon = Icons.Outlined.Add,
-                                    onClick = onManageBookmarks
+                                    onClick = onAddQuickSite
                                 )
                             }
                         } else {
-                            bookmarks.take(12).chunked(4).forEach { rowItems ->
+                            // Build 4-column rows including optional trailing dashed "添加" tile
+                            val displayCells: List<QuickAccessSite?> = buildList {
+                                addAll(sites.take(19))
+                                if (showTrailingAddTile) add(null)
+                            }
+                            displayCells.chunked(4).forEach { rowCells ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    rowItems.forEach { bm ->
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .springClickable(haptic = true) { onSelectUrl(bm.url) },
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Box(
+                                    rowCells.forEach { cell ->
+                                        if (cell == null) {
+                                            // Dashed "+ 添加" tile (approved Board 1 Col 3)
+                                            Column(
                                                 modifier = Modifier
-                                                    .size(52.dp)
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(Alabaster)
-                                                    .border(1.dp, SwissLine, RoundedCornerShape(14.dp)),
-                                                contentAlignment = Alignment.Center
+                                                    .weight(1f)
+                                                    .springClickable(haptic = true, onClick = onAddQuickSite),
+                                                horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
-                                                DiamondDot(
-                                                    color = bm.accent,
-                                                    size = 5.dp,
+                                                Box(
                                                     modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .padding(top = 7.dp, end = 7.dp)
-                                                )
+                                                        .size(52.dp)
+                                                        .clip(RoundedCornerShape(15.dp))
+                                                        .background(Color(0xFFFCFCFB))
+                                                        .drawBehind {
+                                                            drawRoundRect(
+                                                                color = Color(0xFFD2D2CE),
+                                                                cornerRadius = CornerRadius(15.dp.toPx(), 15.dp.toPx()),
+                                                                style = Stroke(
+                                                                    width = 1.dp.toPx(),
+                                                                    pathEffect = PathEffect.dashPathEffect(
+                                                                        floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
+                                                                        0f
+                                                                    )
+                                                                )
+                                                            )
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Add,
+                                                        contentDescription = "添加",
+                                                        tint = InkTertiary,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(6.dp))
                                                 Text(
-                                                    text = bm.code,
-                                                    color = InkPrimary,
-                                                    fontSize = 13.5.sp,
-                                                    fontWeight = FontWeight.SemiBold
+                                                    text = "添加",
+                                                    color = InkTertiary,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
-                                            Spacer(Modifier.height(6.dp))
-                                            Text(
-                                                text = bm.label,
-                                                color = InkSecondary,
-                                                fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                        } else {
+                                            val siteKey = QuickAccessEngine.siteKeyForUrl(cell.url)
+                                            val showLoginPip = siteKey.isNotEmpty() &&
+                                                (siteKey in loggedInSiteKeys || siteKey in openTabSiteKeys)
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .springClickable(haptic = true) { onSelectSite(cell.url) },
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                SiteBrandIcon(
+                                                    url = cell.url,
+                                                    title = cell.label,
+                                                    containerSize = 52.dp,
+                                                    cornerRadius = 15.dp,
+                                                    iconSize = 26.dp,
+                                                    showLoginPip = showLoginPip,
+                                                    faviconBitmap = faviconLookup(cell.url),
+                                                    onRequestFavicon = onRequestFavicon
+                                                )
+                                                Spacer(Modifier.height(6.dp))
+                                                Text(
+                                                    text = cell.label,
+                                                    color = InkSecondary,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
-                                    repeat(4 - rowItems.size) {
+                                    repeat(4 - rowCells.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
@@ -3657,7 +4041,7 @@ private fun AtelierStartPageView(
 }
 
 /**
- * Clean Pure-Light 2-Column Mobile Browser Multi-Tab Grid (Safari style).
+ * Clean Pure-Light 2-Column Mobile Browser Multi-Tab Grid (Safari style) with official site icons.
  */
 @Composable
 private fun AtelierTabGridOverlay(
@@ -3665,12 +4049,19 @@ private fun AtelierTabGridOverlay(
     liveStatus: ControlStatusResponse?,
     tabs: List<BrowserTabItem>,
     activeIndex: Int,
+    faviconLookup: (String) -> ImageBitmap?,
+    onRequestFavicon: (String) -> Unit,
     onSelectTab: (Int) -> Unit,
     onCloseTab: (Int) -> Unit,
     onNewTab: () -> Unit,
     onDone: () -> Unit
 ) {
     val flag = remember(liveStatus?.countryCode) { countryCodeToFlagEmoji(liveStatus?.countryCode) }
+    val miniBrandResIds = remember {
+        QuickAccessEngine.defaultQuickAccessSites.mapNotNull { site ->
+            QuickAccessEngine.matchBuiltInBrand(site.url)?.let(::builtInBrandDrawableRes)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -3750,20 +4141,26 @@ private fun AtelierTabGridOverlay(
                             .springClickable(haptic = true) { onSelectTab(idx) }
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            // Card Title Bar
+                            // Card Title Bar with 18dp Official Site Icon
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                DiamondDot(
-                                    color = if (isActive) VertexSky else if (item.isStartPage) DiamondAmber else InkTertiary,
-                                    size = 5.5.dp
+                                SiteBrandIcon(
+                                    url = item.url,
+                                    title = item.title,
+                                    containerSize = 18.dp,
+                                    cornerRadius = 5.dp,
+                                    iconSize = if (item.isStartPage) 11.dp else 12.dp,
+                                    isStartPage = item.isStartPage,
+                                    faviconBitmap = if (item.isStartPage) null else faviconLookup(item.url),
+                                    onRequestFavicon = onRequestFavicon
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = item.title.ifBlank { "新标签页" },
+                                    text = if (item.isStartPage) "起始页" else item.title.ifBlank { "新标签页" },
                                     color = InkPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -3798,7 +4195,7 @@ private fun AtelierTabGridOverlay(
                                         .padding(bottom = 8.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(Alabaster)
-                                        .border(0.6.dp, SwissLineSoft, RoundedCornerShape(12.dp))
+                                        .border(0.7.dp, SwissLineSoft, RoundedCornerShape(12.dp))
                                         .padding(10.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
@@ -3810,16 +4207,36 @@ private fun AtelierTabGridOverlay(
                                         fontWeight = FontWeight.Bold,
                                         color = InkPrimary
                                     )
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        repeat(4) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(18.dp)
-                                                    .clip(RoundedCornerShape(5.dp))
-                                                    .background(PaperWhite)
-                                                    .border(0.6.dp, SwissLine, RoundedCornerShape(5.dp))
-                                            )
+                                    Spacer(Modifier.height(7.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.78f)
+                                            .height(11.dp)
+                                            .clip(CircleShape)
+                                            .background(PaperWhite)
+                                            .border(0.7.dp, SwissLine, CircleShape)
+                                    )
+                                    Spacer(Modifier.height(7.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        miniBrandResIds.chunked(4).forEach { rowRes ->
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                rowRes.forEach { resId ->
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(15.dp)
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(PaperWhite)
+                                                            .border(0.7.dp, SwissLine, RoundedCornerShape(4.dp)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Image(
+                                                            painter = painterResource(id = resId),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(8.5.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -3832,7 +4249,7 @@ private fun AtelierTabGridOverlay(
                                         .padding(bottom = 8.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(Alabaster)
-                                        .border(0.6.dp, SwissLineSoft, RoundedCornerShape(12.dp))
+                                        .border(0.7.dp, SwissLineSoft, RoundedCornerShape(12.dp))
                                         .padding(11.dp),
                                     verticalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -3859,7 +4276,7 @@ private fun AtelierTabGridOverlay(
                                             .fillMaxWidth(0.65f)
                                             .height(4.dp)
                                             .clip(CircleShape)
-                                            .background(if (isActive) VertexSkySoft else SwissLine)
+                                            .background(if (isActive) Color(0x3D2563EB) else SwissLine)
                                     )
                                 }
                             }
@@ -3919,229 +4336,447 @@ private fun AtelierTabGridOverlay(
     }
 }
 
+/**
+ * Mobile-browser pull-down search suggestion drawer (approved Board 1 Col 4):
+ * dimmed frosted backdrop + top-anchored rounded drawer + 32dp official site icons + status badges.
+ */
 @Composable
 private fun AddressSearchOverlay(
+    visible: Boolean,
     initialUrl: String,
-    bookmarks: List<StartPageBookmark>,
-    customBookmarksEnabled: Boolean,
+    sites: List<QuickAccessSite>,
+    customBookmarksOnly: Boolean,
     historyEntries: List<BrowserHistoryEntry>,
     saveHistoryEnabled: Boolean,
-    onSubmit: (String) -> Unit,
+    loggedInSiteKeys: Set<String>,
+    openTabSiteKeys: Set<String>,
+    openTabCanonicalUrls: Set<String>,
+    faviconLookup: (String) -> ImageBitmap?,
+    onRequestFavicon: (String) -> Unit,
+    onSubmitQuery: (String) -> Unit,
+    onSelectSite: (String) -> Unit,
+    onSelectHistory: (String) -> Unit,
+    onManageBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var query by remember(initialUrl) { mutableStateOf(initialUrl) }
-    var hasEditedQuery by remember(initialUrl) { mutableStateOf(false) }
-    val effectiveFilterQuery = if (hasEditedQuery) query else ""
-    val focusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(Unit) {
-        delay(60)
-        runCatching { focusRequester.requestFocus() }
-    }
-
-    val historySuggestions = remember(historyEntries, effectiveFilterQuery, saveHistoryEnabled) {
-        if (!saveHistoryEnabled) emptyList()
-        else ProfileBrowserDataStore.rankHistorySuggestions(
-            entries = historyEntries,
-            rawQuery = effectiveFilterQuery,
-            limit = if (effectiveFilterQuery.isBlank()) 5 else 6
+    // 1. Dimmed backdrop scrim (tap outside drawer to dismiss)
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(150))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x2A171717))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
         )
     }
-    val filteredBookmarks = remember(bookmarks, effectiveFilterQuery) {
-        val q = effectiveFilterQuery.trim().lowercase(Locale.ROOT)
-        if (q.isEmpty()) bookmarks.take(10)
-        else bookmarks.filter {
-            it.label.lowercase(Locale.ROOT).contains(q) || it.url.lowercase(Locale.ROOT).contains(q)
-        }.take(6)
-    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xF6FFFFFF))
-            .statusBarsPadding()
-            .imePadding()
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    // 2. Smooth top-down pull-down rounded suggestion drawer
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(
+            initialOffsetY = { -it },
+            animationSpec = tween(220, easing = FastOutSlowInEasing)
+        ) + fadeIn(tween(160)),
+        exit = slideOutVertically(
+            targetOffsetY = { -it },
+            animationSpec = tween(170, easing = FastOutSlowInEasing)
+        ) + fadeOut(tween(140))
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(Alabaster)
-                    .border(1.dp, InkPrimary, CircleShape)
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.Search, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(8.dp))
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text("搜索或输入网址", color = InkTertiary, fontSize = 14.sp)
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = {
-                            query = it
-                            hasEditedQuery = true
-                        },
-                        singleLine = true,
-                        textStyle = TextStyle(color = InkPrimary, fontSize = 14.sp),
-                        cursorBrush = SolidColor(VertexSky),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = {
-                            if (query.isNotBlank()) onSubmit(query)
-                        }),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                    )
-                }
-                if (query.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = "清空",
-                        tint = InkTertiary,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clickable {
-                                query = ""
-                                hasEditedQuery = false
-                            }
-                    )
-                }
-            }
-            Text(
-                text = "取消",
-                color = InkSecondary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clickable(onClick = onDismiss)
-                    .padding(horizontal = 4.dp, vertical = 6.dp)
+        var queryField by remember(initialUrl) {
+            mutableStateOf(
+                TextFieldValue(
+                    text = initialUrl,
+                    selection = TextRange(0, initialUrl.length)
+                )
+            )
+        }
+        var hasEditedQuery by remember(initialUrl) { mutableStateOf(false) }
+        val query = queryField.text
+        val effectiveFilterQuery = if (hasEditedQuery) query else ""
+        val focusRequester = remember { FocusRequester() }
+        var verticalDragAccum by remember { mutableFloatStateOf(0f) }
+        val urlSelectionColors = remember {
+            TextSelectionColors(
+                handleColor = VertexSky,
+                backgroundColor = VertexSky.copy(alpha = 0.22f)
             )
         }
 
-        Column(
+        LaunchedEffect(initialUrl) {
+            delay(80)
+            runCatching { focusRequester.requestFocus() }
+            if (initialUrl.isNotEmpty() && !hasEditedQuery) {
+                queryField = TextFieldValue(
+                    text = initialUrl,
+                    selection = TextRange(0, initialUrl.length)
+                )
+            }
+        }
+
+        val historySuggestions = remember(historyEntries, effectiveFilterQuery, saveHistoryEnabled) {
+            if (!saveHistoryEnabled) emptyList()
+            else ProfileBrowserDataStore.rankHistorySuggestions(
+                entries = historyEntries,
+                rawQuery = effectiveFilterQuery,
+                limit = if (effectiveFilterQuery.isBlank()) 4 else 6
+            )
+        }
+        val filteredSites = remember(sites, effectiveFilterQuery) {
+            val q = effectiveFilterQuery.trim().lowercase(Locale.ROOT)
+            if (q.isEmpty()) sites.take(12)
+            else sites.filter {
+                it.label.lowercase(Locale.ROOT).contains(q) || it.url.lowercase(Locale.ROOT).contains(q)
+            }.take(8)
+        }
+
+        Box(
             modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxSize()
+                .imePadding(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            if (historySuggestions.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            Surface(
+                color = Color(0xFCFFFFFF),
+                shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+                border = BorderStroke(1.dp, SwissLine),
+                shadowElevation = 16.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = if (effectiveFilterQuery.isBlank()) "最近浏览" else "历史联想",
-                        color = InkTertiary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "全部历史 ›",
-                        color = VertexSky,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenHistory)
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
-                }
-                SwissCard(shape = RoundedCornerShape(16.dp)) {
-                    historySuggestions.forEachIndexed { idx, entry ->
-                        if (idx > 0) InsetDivider()
+                    // Input Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSubmit(entry.url) }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(CircleShape)
+                                .background(Alabaster)
+                                .border(1.2.dp, InkPrimary, CircleShape)
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.History,
-                                contentDescription = null,
-                                tint = InkTertiary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            Icon(Icons.Outlined.Search, contentDescription = null, tint = InkSecondary, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (query.isEmpty()) {
+                                    Text("搜索或输入网址", color = InkTertiary, fontSize = 14.sp)
+                                }
+                                CompositionLocalProvider(LocalTextSelectionColors provides urlSelectionColors) {
+                                    BasicTextField(
+                                        value = queryField,
+                                        onValueChange = { updated ->
+                                            val textChanged = updated.text != queryField.text
+                                            queryField = updated
+                                            if (textChanged) {
+                                                hasEditedQuery = true
+                                            }
+                                        },
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = InkPrimary, fontSize = 14.sp),
+                                        cursorBrush = SolidColor(VertexSky),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                        keyboardActions = KeyboardActions(onGo = {
+                                            if (queryField.text.isNotBlank()) onSubmitQuery(queryField.text)
+                                        }),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(focusRequester)
+                                    )
+                                }
+                            }
+                            if (query.isNotEmpty()) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "清空",
+                                    tint = InkTertiary,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable {
+                                            queryField = TextFieldValue("")
+                                            hasEditedQuery = false
+                                        }
+                                )
+                            }
+                        }
+                        Text(
+                            text = "取消",
+                            color = InkSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clickable(onClick = onDismiss)
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    // Scrollable Suggestion Lists (hugs content when short, shrinks cleanly above IME)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(max = 500.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(11.dp)
+                    ) {
+                        if (historySuggestions.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = entry.title.ifBlank { ProfileBrowserDataStore.extractHost(entry.url) },
-                                    color = InkPrimary,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = if (effectiveFilterQuery.isBlank()) "最近浏览" else "历史联想",
+                                    color = InkTertiary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = entry.url.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/'),
-                                    color = InkTertiary,
-                                    fontFamily = AtelierMonoFamily,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "全部历史 ›",
+                                    color = VertexSky,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onOpenHistory)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
                                 )
+                            }
+                            SwissCard(shape = RoundedCornerShape(16.dp)) {
+                                historySuggestions.forEachIndexed { idx, entry ->
+                                    if (idx > 0) InsetDivider()
+                                    val canonicalEntry = ProfileBrowserDataStore.canonicalizeHttpUrlForMatch(entry.url)
+                                    val isExactOpen = canonicalEntry != null && canonicalEntry in openTabCanonicalUrls
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onSelectHistory(entry.url) }
+                                            .padding(horizontal = 13.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        SiteBrandIcon(
+                                            url = entry.url,
+                                            title = entry.title,
+                                            containerSize = 32.dp,
+                                            cornerRadius = 9.dp,
+                                            iconSize = 18.dp,
+                                            faviconBitmap = faviconLookup(entry.url),
+                                            onRequestFavicon = onRequestFavicon
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                                        ) {
+                                            Text(
+                                                text = entry.title.ifBlank { ProfileBrowserDataStore.extractHost(entry.url) },
+                                                color = InkPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = entry.url.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/'),
+                                                color = InkTertiary,
+                                                fontFamily = AtelierMonoFamily,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (isExactOpen) {
+                                            Surface(
+                                                color = VertexSkySoft,
+                                                shape = CircleShape
+                                            ) {
+                                                Text(
+                                                    text = "已打开",
+                                                    color = VertexSky,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Outlined.NorthWest,
+                                                contentDescription = null,
+                                                tint = Color(0xFFB4B4B4),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (filteredSites.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (customBookmarksOnly) "自定义书签" else "快捷访问",
+                                    color = InkTertiary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "管理 ›",
+                                    color = VertexSky,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onManageBookmarks)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                            SwissCard(shape = RoundedCornerShape(16.dp)) {
+                                filteredSites.forEachIndexed { idx, site ->
+                                    if (idx > 0) InsetDivider()
+                                    val siteKey = QuickAccessEngine.siteKeyForUrl(site.url)
+                                    val isOpen = siteKey.isNotEmpty() && siteKey in openTabSiteKeys
+                                    val isLoggedIn = !isOpen && siteKey.isNotEmpty() && siteKey in loggedInSiteKeys
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onSelectSite(site.url) }
+                                            .padding(horizontal = 13.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        SiteBrandIcon(
+                                            url = site.url,
+                                            title = site.label,
+                                            containerSize = 32.dp,
+                                            cornerRadius = 9.dp,
+                                            iconSize = 18.dp,
+                                            faviconBitmap = faviconLookup(site.url),
+                                            onRequestFavicon = onRequestFavicon
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                                        ) {
+                                            Text(
+                                                text = site.label,
+                                                color = InkPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = site.url.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/'),
+                                                color = InkTertiary,
+                                                fontFamily = AtelierMonoFamily,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        when {
+                                            isOpen -> {
+                                                Surface(
+                                                    color = VertexSkySoft,
+                                                    shape = CircleShape
+                                                ) {
+                                                    Text(
+                                                        text = "已打开",
+                                                        color = VertexSky,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            isLoggedIn -> {
+                                                Surface(
+                                                    color = DiamondEmeraldSoft,
+                                                    shape = CircleShape
+                                                ) {
+                                                    Text(
+                                                        text = "已登录",
+                                                        color = DiamondEmeraldText,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            if (filteredBookmarks.isNotEmpty()) {
-                Text(
-                    text = if (customBookmarksEnabled) "自定义书签" else "快捷访问",
-                    color = InkTertiary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                SwissCard(shape = RoundedCornerShape(16.dp)) {
-                    filteredBookmarks.forEachIndexed { idx, bm ->
-                        if (idx > 0) InsetDivider()
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSubmit(bm.url) }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            DiamondDot(color = bm.accent, size = 6.dp)
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(1.dp)
-                            ) {
-                                Text(
-                                    text = bm.label,
-                                    color = InkPrimary,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = bm.url.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/'),
-                                    color = InkTertiary,
-                                    fontFamily = AtelierMonoFamily,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                    // Bottom pull-up handle pill (swipe up or tap to collapse drawer)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (verticalDragAccum < -36.dp.toPx()) {
+                                            onDismiss()
+                                        }
+                                        verticalDragAccum = 0f
+                                    },
+                                    onDragCancel = { verticalDragAccum = 0f },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        verticalDragAccum += dragAmount
+                                    }
                                 )
                             }
-                        }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss
+                            )
+                            .padding(top = 2.dp, bottom = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFDCDCD8))
+                        )
                     }
                 }
             }

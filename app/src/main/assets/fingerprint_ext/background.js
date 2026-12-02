@@ -491,6 +491,225 @@
     }
   }
 
+  async function handleGetCookieSummary(requestId) {
+    try {
+      const list = await browser.cookies.getAll({});
+      const summary = list.map((c) => ({
+        domain: c.domain || "",
+        name: c.name || "",
+        expirationDate: c.expirationDate || 0,
+        hasValue: Boolean(c.value && String(c.value).length > 0)
+      }));
+      sendToNative({
+        type: "COOKIE_SUMMARY",
+        requestId,
+        ok: true,
+        cookies: summary
+      });
+    } catch (e) {
+      sendToNative({
+        type: "COOKIE_SUMMARY",
+        requestId,
+        ok: false,
+        error: String(e)
+      });
+    }
+  }
+
+  async function fetchWithTimeout(url, timeoutMs) {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const opts = {
+        method: "GET",
+        credentials: "omit",
+        redirect: "follow",
+        cache: "force-cache"
+      };
+      if (controller) opts.signal = controller.signal;
+      return await fetch(url, opts);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  function rasterizeBlobToPngDataUrl(blob, minDimension) {
+    return new Promise((resolve) => {
+      if (!blob || blob.size < 16 || blob.size > 512 * 1024) {
+        resolve(null);
+        return;
+      }
+      let objUrl = "";
+      let finished = false;
+      const done = (val) => {
+        if (finished) return;
+        finished = true;
+        if (objUrl) {
+          try { URL.revokeObjectURL(objUrl); } catch (_) {}
+        }
+        resolve(val);
+      };
+      const timer = setTimeout(() => done(null), 3500);
+      try {
+        objUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          clearTimeout(timer);
+          try {
+            const nw = img.naturalWidth || img.width || 0;
+            const nh = img.naturalHeight || img.height || 0;
+            if (nw < minDimension || nh < minDimension) {
+              done(null);
+              return;
+            }
+            const size = 64;
+            const canvas = document.createElement("canvas");
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              done(null);
+              return;
+            }
+            ctx.clearRect(0, 0, size, size);
+            const scale = Math.min(size / nw, size / nh);
+            const dw = Math.max(1, Math.round(nw * scale));
+            const dh = Math.max(1, Math.round(nh * scale));
+            const dx = Math.floor((size - dw) / 2);
+            const dy = Math.floor((size - dh) / 2);
+            ctx.drawImage(img, dx, dy, dw, dh);
+            const dataUrl = canvas.toDataURL("image/png");
+            done(dataUrl && dataUrl.startsWith("data:image/png;base64,") ? dataUrl : null);
+          } catch (_) {
+            done(null);
+          }
+        };
+        img.onerror = () => {
+          clearTimeout(timer);
+          done(null);
+        };
+        img.src = objUrl;
+      } catch (_) {
+        clearTimeout(timer);
+        done(null);
+      }
+    });
+  }
+
+  async function tryFetchAndRasterizeIcon(iconUrl, minDimension) {
+    try {
+      const parsed = new URL(iconUrl);
+      if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || isLocalOrLanHost(parsed.hostname)) {
+        return null;
+      }
+      const resp = await fetchWithTimeout(parsed.href, 5500);
+      if (!resp || !resp.ok) return null;
+      const contentType = (resp.headers.get("content-type") || "").toLowerCase();
+      if (contentType.includes("text/html") || contentType.includes("application/json") || contentType.includes("text/plain")) {
+        return null;
+      }
+      const contentLen = parseInt(resp.headers.get("content-length") || "0", 10);
+      if (!isNaN(contentLen) && contentLen > 512 * 1024) return null;
+      const blob = await resp.blob();
+      return await rasterizeBlobToPngDataUrl(blob, minDimension);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function extractIconCandidatesFromHtml(htmlText, baseUrl) {
+    const slice = String(htmlText || "").slice(0, 65536);
+    const linkRegex = /<link\b[^>]*>/gi;
+    const found = [];
+    let match;
+    while ((match = linkRegex.exec(slice)) !== null) {
+      const tag = match[0];
+      const relMatch = /\brel\s*=\s*["']([^"']+)["']/i.exec(tag);
+      const hrefMatch = /\bhref\s*=\s*["']([^"']+)["']/i.exec(tag);
+      if (!relMatch || !hrefMatch) continue;
+      const rel = relMatch[1].toLowerCase();
+      if (!rel.includes("icon")) continue;
+      const rawHref = hrefMatch[1].replace(/&amp;/g, "&").trim();
+      if (!rawHref || rawHref.startsWith("data:")) continue;
+      try {
+        const resolved = new URL(rawHref, baseUrl).href;
+        let priority = 1;
+        if (rel.includes("apple-touch-icon")) priority = 3;
+        else if (rawHref.toLowerCase().includes(".png") || rawHref.toLowerCase().includes(".svg")) priority = 2;
+        found.push({ url: resolved, priority });
+      } catch (_) {}
+    }
+    found.sort((a, b) => b.priority - a.priority);
+    const dedup = [];
+    const seen = new Set();
+    for (const item of found) {
+      if (!seen.has(item.url)) {
+        seen.add(item.url);
+        dedup.push(item.url);
+      }
+    }
+    return dedup.slice(0, 3);
+  }
+
+  async function handleFetchFavicon(requestId, host, rawUrl) {
+    try {
+      const target = new URL(rawUrl);
+      if ((target.protocol !== "http:" && target.protocol !== "https:") || isLocalOrLanHost(target.hostname)) {
+        sendToNative({ type: "FAVICON_FETCHED", requestId, host, url: rawUrl, ok: false });
+        return;
+      }
+      const origin = target.origin;
+
+      // 1. High-resolution apple-touch-icon.png (fast single request via profile's Gecko SOCKS5 proxy)
+      let dataUrl = await tryFetchAndRasterizeIcon(`${origin}/apple-touch-icon.png`, 24);
+
+      // 2. Standard /favicon.ico (Gecko natively decodes multi-size ICO/PNG/SVG)
+      if (!dataUrl) {
+        dataUrl = await tryFetchAndRasterizeIcon(`${origin}/favicon.ico`, 12);
+      }
+
+      // 3. Fallback: inspect page <link rel="...icon..."> declarations
+      if (!dataUrl) {
+        try {
+          const pageResp = await fetchWithTimeout(target.href, 6000);
+          if (pageResp && pageResp.ok) {
+            const ct = (pageResp.headers.get("content-type") || "").toLowerCase();
+            if (ct.includes("text/html") || ct.includes("xhtml")) {
+              const html = await pageResp.text();
+              const candidates = extractIconCandidatesFromHtml(html, pageResp.url || target.href);
+              for (const cand of candidates) {
+                dataUrl = await tryFetchAndRasterizeIcon(cand, 12);
+                if (dataUrl) break;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (dataUrl) {
+        sendToNative({
+          type: "FAVICON_FETCHED",
+          requestId,
+          host,
+          url: rawUrl,
+          ok: true,
+          dataUrl
+        });
+      } else {
+        sendToNative({ type: "FAVICON_FETCHED", requestId, host, url: rawUrl, ok: false });
+      }
+    } catch (e) {
+      sendToNative({
+        type: "FAVICON_FETCHED",
+        requestId,
+        host,
+        url: rawUrl,
+        ok: false,
+        error: String(e)
+      });
+    }
+  }
+
   function sendToNative(msg) {
     try {
       if (nativePort) {
@@ -514,6 +733,10 @@
           await handleExportCookies(msg.requestId || "", !!msg.silent);
         } else if (msg.type === "IMPORT_COOKIES") {
           await handleImportCookies(msg.requestId || "", msg.cookiesJson || "[]", !!msg.silent);
+        } else if (msg.type === "GET_COOKIE_SUMMARY") {
+          await handleGetCookieSummary(msg.requestId || "");
+        } else if (msg.type === "FETCH_FAVICON") {
+          handleFetchFavicon(msg.requestId || "", msg.host || "", msg.url || "");
         }
       });
       port.onDisconnect.addListener(() => {
