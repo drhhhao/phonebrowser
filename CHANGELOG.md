@@ -9,6 +9,40 @@
 
 ---
 
+## [1.2.0] - 2026-12-03
+
+### Added
+- **多开容器工作台、浏览器内热接力切号与多开防关联体系（Atelier Vertex 五屏完整落地）**：
+  - **三态工作台与两阶段零损热接力（`BrowserSlotManager` / `ContainerSwitchActivity`）**：引入 `ACTIVE / SUSPENDED / CLOSED` 三态模型，在主进程新增前台过渡页 `ContainerSwitchActivity`（`excludeFromRecents` + `singleTop`），彻底解决 Android 14–16 后台拉起限制（BAL）并严格遵守跨进程单例红线；切号执行 Phase 1 前置预检（连通性、启动守卫、工作台同 IP 精确强阻断）→ Phase 2 优雅挂起（强制保活标签页、最长 `6.5s` 等待并清理全部 `:browser*`/`:tab*`/`:gpu*`/`:rdd*`/`:socket*` 残余子进程、0 子进程窗口清理共享 `cache/gecko_temp`）→ Phase 3 拉起全新隔离进程（挂起恢复自动 `WORKSPACE_RESUME`，绝不触发冷启动清理或随机指纹）；
+  - **同 IP 强阻断底部抽屉（`IpCollisionBlockSheet`）与工作台切换抽屉（`ContainerSwitcherSheet`）**：浏览器内底栏中位替换为叠层容器图标（`workspaceCount >= 2` 时显示炭黑等宽角标），环境盾抽屉收敛为「IP锁定中 · 关闭后可换」+「切换容器」+「关闭容器」；`ContainerSwitcherSheet` 经由 `ProxyControlServer` 回环控制面（`GET /containers`、`POST /workspace_close`、`GET /status` 新增 `workspaceCount` 与每容器 `tabCount`）展示已开工作台状态、隔离健康徽标（`零关联` / `同C段` / `双直连` / `同IP`）、挂起容器独立关闭与快速新开搜索列表；
+  - **首页三态卡片与关闭态分层换 IP（`ProfilesScreen` / `ProfileActionSheet`）**：首页顶部实时状态胶囊同步展示 `运行中 · 挂起` 数量；卡片清晰区分运行中（`进入`）、已挂起（`N 标签 · IP` + `关闭`/`切入`）、已关闭动态代理（紧凑 `⟳ 换IP` 胶囊 + `打开`）与已关闭静态/直连代理（无换 IP 按钮，静态节点在 `⋯` 菜单置顶提供「更换代理节点」快捷入口）；
+  - **多开防关联底层加固（`ProxyManager` / `ProfileRepository` / `ProfileEditorScreen`）**：单容器级 `POOL_NODE` 凭证覆盖（`poolSessionOverride*`）与 `DYNAMIC_API_POOL` 节点锁定（`pinnedEndpoint`），杜绝跨容器串联；新建、克隆与批量创建自动去重 `-sid-` 会话并调用 `allocateAntiCollisionFingerprint` 按 `(DPR, CPU, Audio, WebGL MSAA)` 四元组低冲突分配硬件指纹桶；首页碰撞提醒改用 ID 映射（`getIpCollisionByIdMap`）且仅对关闭态动态容器执行换 IP。
+
+### Changed
+- **单包 DEX 深度瘦身与多开热接力零泄漏切号提速（Step 1 全量落地）**：
+  - **DEX 瘦身与零拷贝 mmap（`app/build.gradle.kts` / `app/proguard-rules.pro` / `AppIcons.kt`）**：移除 `material-icons-extended`（裁剪 11,078 个无用类），新增精准收录 48 枚 Material Outlined 矢量的轻量 `AppIcons.kt`；开启 `packaging.dex.useLegacyPackaging = false`（APK 内 DEX 全量非压缩存储以启用 Android 9+ 零拷贝共享 mmap）与 Release `isMinifyEnabled = true` + `isShrinkResources = true` 及完整 `kotlinx.serialization` / GeckoView JNI R8 规则（Debug 原始 DEX 从 `70.13 MB / 36,515 类` 降至 `40.17 MB / 25,437 类`，Release 单 DEX 降至 `6.41 MB / 6,877 类`）；
+  - **切号交互与会话刷盘去重（`ContainerSwitcherSheet.kt` / `BrowserActivity.kt`）**：点选非活跃工作台卡片或快速新开项立即派发切号与关闭抽屉（跳过约 335ms `sheetState.hide()` 阻塞）；对 `persistTabsNow()` / `persistTabsAsync()` 增加快照指纹去重，消除切号链路中 5 次重复同步写盘；
+  - **Phase 1 并行测速与短 TTL 预热缓存（`ProxyChecker.kt` / `UpstreamDialer.kt` / `ProxyManager.kt` / `BrowserSlotManager.kt` / `ProxyPrerequisiteMonitor.kt` / `ProfileRepository.kt`）**：`ProxyChecker` 默认通道与降级链路并行竞速双 HTTPS GeoIP 源并在胜出瞬间关闭慢连接防泄漏（显式单通道选择仍优先遵循）；`ProxyManager` 新增按 `(profileId, endpointSignature, checkChannel, networkEpoch)` 键控的 `25s` 短期预检缓存（网络/VPN/链式代理变更或代理配置修改即时递增 `networkEpoch` 失效），并在 `GET /containers` 仅对最近 3 个 `SUSPENDED` 容器做限频只读后台预热（绝不触碰已关闭容器、不消耗动态 API 池额度，且 Phase 1 命中缓存后仍完整执行全部断网/变 IP/变地区与工作台同 IP 强阻断守卫）；
+  - **Phase 2 Cookie 导出并行重叠与即时唤醒（`BrowserActivity.kt` / `BrowserSlotManager.kt`）**：在 `launchContainerSwitch()` 启动过渡页前即并行触发静默 Cookie 导出与 `flushSessionState()`，关停阶段取消 200ms 硬延迟（已刷盘即 `0ms`，否则 `50ms`；5s 内无新导航且已落盘则 `0ms` 跳过，进行中则上限 `800ms` 汇合）；`BrowserSlotManager` 新增 `/slot_closed` `CompletableDeferred` 即时唤醒与更紧凑轮询（`30ms` / `25ms`），立即清理残余子进程并保持 0 子进程窗口清理 `gecko_temp` 与原子写 `active_locales.txt`；
+  - **内置扩展同进程化与无闪烁转场（`BrowserActivity.kt` / `GeckoConfigBuilder.kt` / `ContainerSwitchActivity.kt` / `themes.xml`）**：启用 `GeckoRuntimeSettings.Builder.extensionsProcessEnabled(false)` 并双写 `extensions.webextensions.remote = false`（省去独立扩展子进程开销，同时严格保留 `extensionApplied` 阻断门禁防本机端口扫描泄漏）；窗口底色统一为 Alabaster `#FAFAFA` 并禁用切号过渡闪烁动画，修正纯净模式启动遮罩误导文案（区分「正在启动独立隔离引擎」/「正在初始化隔离通道」/「正在加载隐私隔离脚本」）；新增 `SwitchAccelerationAndSlimmingTest` 全覆盖单测套件。
+- **全面移除运行期与挂起态热换 IP，收口僵尸进程与代理库泄漏点**：
+  - 移除浏览器底栏、环境盾抽屉及监控页活跃隧道卡中的运行期「换 IP」按钮，停用后台定时轮换；`ProxyManager.rotateClosedProfileIp()` 与 `POST /rotate` 严格拒绝运行/挂起容器与静态/直连代理，并坚持先测通再落盘；
+  - `MonitorScreen` 的「断开」「停止隧道」「清空缓存」及 `ProfilesScreen` 的删除/清缓存统一接入 `BrowserSlotManager.closeProfileCompletely()` / `deleteProfileSafely()` / `clearProfileStorageSafely()` / `clearAllBrowserCachesSafely()`，杜绝残留 `:browser0` 僵尸进程；
+  - `ProxyLibrarySheet` 节点换 IP 增加已开容器占用校验、Webhook 结果校验与新出口连通性前置校验；`MainActivity.onResume()` 接入 `slotManager.reconcileProcessState()` 实现 Android LMK 杀进程即时自愈；
+  - 修复浏览器断网熔断错误页过时文案与 `clearCacheOnLaunch` 清理 `cacheDir/<profileId>/cache2` 路径。
+- **阶段 1 运行内存深度优化与多标签 / 退出生命周期治理（零风控妥协，Xiaomi 13 真机实测闭环）**：
+  - **`omni.ja` 零拷贝共享映射（`app/build.gradle.kts`）**：新增 `androidResources { noCompress += listOf("ja", "xpi") }`，消除每个 Gecko 进程约 `14.53 MB` 的 `omni.ja` Private Dirty 解压副本；
+  - **禁用空载预热进程与 Release 日志开销（`GeckoConfigBuilder.kt` / `BrowserActivity.kt`）**：双写 `dom.ipc.processPrelaunch.enabled = false`、`dom.ipc.keepProcessesAlive.{web,extension,privilegedabout} = 0`，消除常驻空载 `:tab_*` 预热进程；Release 下自动关闭 `.consoleOutput(BuildConfig.DEBUG)`、`consoleservice.logcat` 与 `devtools.console.stdout.chrome`，且 `GeckoRuntime.create` 改传 `applicationContext`；
+  - **多标签生命周期、2 活跃会话 LRU 自动休眠与 `onTrimMemory()`（`BrowserSessionLifecycleController.kt` / `BrowserActivity.kt`）**：补齐切标签、新建标签、子窗口、起始页（`releaseSession()` 分离渲染面防 `onSurfaceChanged` 误激活）与 `onStop()`/`onStart()`（带 15s 后台宽限与 `MediaSession.Delegate` 音视频保护）的 `setActive` + `setPriorityHint` 管控；启动 `initialExtraUrls` 改为按需懒加载占位；同容器活跃 `GeckoSession` 严格封顶 2 个，超限自动保存 `SessionState` 并关闭最久未访问后台会话，切回时无感懒恢复；重写 `onTrimMemory()` 清理内存 `faviconBitmaps` 并按压级休眠后台标签；
+  - **闲置前台服务与孤儿进程零残留（`BrowserSlotManager.kt` / `ProxyEngineService.kt` / `ProxyManager.kt`）**：`ProxyEngineService` 改为 `START_NOT_STICKY` 并延后至隧道就绪后再拉起（消除通知栏闪现 `0 个隧道`）；采用方案 A 在无活跃隧道、无活跃/启动中 `:browser0` 且无 `SUSPENDED` 挂起容器时自动停止 `ProxyEngineService` 与 `ProxyControlServer`；`releaseSlot()`、`closeProfileCompletely()` 与 `reconcileProcessState()` 统一收割孤儿 `:crashhelper` / `:media` 并清理 `gecko_temp`（单容器 Debug 实测总 PSS 从 `682.7 MB` 降至 `532.6 MB`、4 跨站标签封顶 `739.7 MB`、关闭回桌面实现 0 孤儿进程与 0 前台服务）。
+
+### Fixed
+- **修复 Gecko C++ fast-shutdown 跳过 `onShutdown` 导致退出容器误标「已挂起」与孤儿进程残留**：
+  - 在 `GeckoConfigBuilder.kt` 双写 `toolkit.shutdown.fastShutdownStage = 0`（避免 GeckoView 153 C++ `MaybeFastShutdown` 直接 `_exit(0)` 绕过 `GeckoRuntime.Delegate.onShutdown()`），并新增 `BrowserSlotCloseNotifier.kt`（直连 `HttpURLConnection(Proxy.NO_PROXY)` + JVM ShutdownHook 幂等兜底）与 `launchSeq` 关联校验（`ProxyControlServer.kt` / `ProxyManager.kt` / `BrowserSlotManager.kt`），同时对 `BrowserActivity.controlHttp` 强制设置 `Proxy.NO_PROXY` 防系统 Wi-Fi 代理劫持回环 IPC；
+  - 修复 `BrowserActivity.onDestroy()` 在切号 `JOIN_IN_FLIGHT` 窗口内取消回调导致 `:browser0` 挂起的隐患，并补齐 `MemoryOptimizationStage1Test.kt` 14 项全链路单测（全仓 19 套 / 128 项单元测试全部通过）。
+
+---
+
 ## [1.1.0] - 2026-12-02
 
 ### Added
