@@ -74,7 +74,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -98,7 +99,18 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        // Store GeckoView's omni.ja and XPI archives uncompressed inside the APK so Android maps
+        // them via zero-copy shared mmap instead of decompressing into Private Dirty RAM per process.
+        noCompress += listOf("ja", "xpi")
+    }
+
     packaging {
+        dex {
+            // Store DEX files uncompressed inside the APK so Android 9+ (API 28+) maps them via
+            // zero-copy clean shared mmap instead of decompressing ~70MB of DEX into dirty RAM per process.
+            useLegacyPackaging = false
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -129,7 +141,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
 
     // Coroutines & Serialization
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

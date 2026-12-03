@@ -35,12 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -76,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
 import com.phonebrowser.app.ui.theme.AtelierSansFamily
 import com.phonebrowser.app.ui.theme.CloudSelected
@@ -218,6 +213,7 @@ fun SwissHatchDivider(
 fun CrosshairFrame(
     modifier: Modifier = Modifier,
     tickSize: Dp = 8.dp,
+    tickColor: Color = CrosshairInk,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
@@ -231,8 +227,8 @@ fun CrosshairFrame(
                 Offset(size.width, size.height)
             )
             corners.forEach { pt ->
-                drawLine(CrosshairInk, Offset(pt.x - arm, pt.y), Offset(pt.x + arm, pt.y), strokePx)
-                drawLine(CrosshairInk, Offset(pt.x, pt.y - arm), Offset(pt.x, pt.y + arm), strokePx)
+                drawLine(tickColor, Offset(pt.x - arm, pt.y), Offset(pt.x + arm, pt.y), strokePx)
+                drawLine(tickColor, Offset(pt.x, pt.y - arm), Offset(pt.x, pt.y + arm), strokePx)
             }
         },
         content = content
@@ -668,7 +664,7 @@ fun <T> InlineMiniSegmented(
                 ) {
                     if (enabled && itemDisabled) {
                         Icon(
-                            imageVector = Icons.Outlined.Lock,
+                            imageVector = AppIcons.Lock,
                             contentDescription = null,
                             tint = Color(0xFFBDBDBD),
                             modifier = Modifier.size(10.dp)
@@ -956,7 +952,7 @@ fun <T> InsetDropdownRow(
             )
             Spacer(Modifier.width(3.dp))
             Icon(
-                imageVector = Icons.Outlined.ChevronRight,
+                imageVector = AppIcons.ChevronRight,
                 contentDescription = null,
                 tint = InkTertiary,
                 modifier = Modifier.size(16.dp)
@@ -1021,7 +1017,7 @@ fun CountryFlagBadge(
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Outlined.Public,
+                    imageVector = AppIcons.Public,
                     contentDescription = "直连",
                     tint = InkSecondary,
                     modifier = Modifier.size(size * 0.48f)
@@ -1262,7 +1258,7 @@ fun FloatingGlassNavBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Add,
+                        imageVector = AppIcons.Add,
                         contentDescription = "创建窗口",
                         tint = PaperWhite,
                         modifier = Modifier.size(22.dp)
@@ -1400,7 +1396,7 @@ fun <T> DropdownSelector(
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
-                    Icons.Outlined.KeyboardArrowDown,
+                    AppIcons.KeyboardArrowDown,
                     contentDescription = null,
                     tint = InkTertiary,
                     modifier = Modifier.size(18.dp)

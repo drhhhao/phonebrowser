@@ -45,6 +45,13 @@ class ProxyPrerequisiteMonitor(
     private val trackedVpnNetworks: MutableSet<Network> = Collections.newSetFromMap(ConcurrentHashMap())
     private var debouncedRefreshJob: Job? = null
 
+    /**
+     * Notified whenever active network connectivity, VPN state, or chained relay proxy state
+     * changes so [ProxyManager] can immediately bump its `networkEpoch` and drop cached prechecks.
+     */
+    @Volatile
+    var onNetworkEnvironmentChanged: (() -> Unit)? = null
+
     init {
         registerNetworkCallbacks()
         observePreProxyChanges()
@@ -56,6 +63,7 @@ class ProxyPrerequisiteMonitor(
             combine(repository.preProxyEnabled, repository.preProxyUrl) { enabled, url ->
                 enabled to url
             }.drop(1).collect {
+                onNetworkEnvironmentChanged?.invoke()
                 scheduleDebouncedRefresh(delayMs = 150)
             }
         }
@@ -65,8 +73,14 @@ class ProxyPrerequisiteMonitor(
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
 
         val defaultCallback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = scheduleDebouncedRefresh()
-            override fun onLost(network: Network) = scheduleDebouncedRefresh()
+            override fun onAvailable(network: Network) {
+                onNetworkEnvironmentChanged?.invoke()
+                scheduleDebouncedRefresh()
+            }
+            override fun onLost(network: Network) {
+                onNetworkEnvironmentChanged?.invoke()
+                scheduleDebouncedRefresh()
+            }
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                 scheduleDebouncedRefresh()
             }
@@ -80,11 +94,13 @@ class ProxyPrerequisiteMonitor(
         val vpnCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 trackedVpnNetworks.add(network)
+                onNetworkEnvironmentChanged?.invoke()
                 scheduleDebouncedRefresh()
             }
 
             override fun onLost(network: Network) {
                 trackedVpnNetworks.remove(network)
+                onNetworkEnvironmentChanged?.invoke()
                 scheduleDebouncedRefresh()
             }
         }
@@ -110,8 +126,9 @@ class ProxyPrerequisiteMonitor(
         withContext(Dispatchers.IO) {
             debouncedRefreshJob?.cancel()
             checkMutex.withLock {
+                val prev = _state.value
                 if (showCheckingIndicator) {
-                    _state.value = _state.value.copy(status = PrerequisiteStatus.CHECKING)
+                    _state.value = prev.copy(status = PrerequisiteStatus.CHECKING)
                 }
                 val networkSnapshot = ProxyPrerequisiteChecker.inspectAndroidNetwork(
                     context = appContext,
@@ -122,7 +139,16 @@ class ProxyPrerequisiteMonitor(
                     preProxyEnabled = repository.preProxyEnabled.value,
                     preProxyUrl = repository.preProxyUrl.value
                 )
+                val envChanged = prev.status != PrerequisiteStatus.CHECKING && (
+                    prev.status != result.status ||
+                        prev.vpnState != result.vpnState ||
+                        prev.chainedState != result.chainedState ||
+                        prev.chainedUrl != result.chainedUrl
+                    )
                 _state.value = result
+                if (envChanged) {
+                    onNetworkEnvironmentChanged?.invoke()
+                }
                 result
             }
         }

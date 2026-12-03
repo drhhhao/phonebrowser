@@ -1,5 +1,6 @@
 package com.phonebrowser.app.ui.screens
 
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -35,18 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.LibraryAdd
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -80,16 +69,25 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.phonebrowser.app.browser.BrowserSlotManager
+import com.phonebrowser.app.browser.ContainerSwitchActivity
+import com.phonebrowser.app.browser.IpCollisionException
 import com.phonebrowser.app.data.model.BrowserProfile
+import com.phonebrowser.app.data.model.IpCollisionConflict
 import com.phonebrowser.app.data.model.ProfileProxyBinding
 import com.phonebrowser.app.data.model.ProxyBindingMode
+import com.phonebrowser.app.data.model.WorkspaceContainerState
+import com.phonebrowser.app.data.model.WorkspaceEntry
 import com.phonebrowser.app.data.storage.ProfileRepository
 import com.phonebrowser.app.proxy.ProxyChecker
 import com.phonebrowser.app.proxy.ProxyManager
@@ -100,6 +98,7 @@ import com.phonebrowser.app.ui.components.CompactTextField
 import com.phonebrowser.app.ui.components.CountryFlagBadge
 import com.phonebrowser.app.ui.components.DiamondDot
 import com.phonebrowser.app.ui.components.DropdownSelector
+import com.phonebrowser.app.ui.components.IpCollisionBlockSheet
 import com.phonebrowser.app.ui.components.ProfileActionSheet
 import com.phonebrowser.app.ui.components.ProxyPrerequisiteAlertStrip
 import com.phonebrowser.app.ui.components.ProxyPrerequisiteSheet
@@ -107,9 +106,11 @@ import com.phonebrowser.app.ui.components.SwissCard
 import com.phonebrowser.app.ui.components.SwissHatchDivider
 import com.phonebrowser.app.ui.components.VertexPrimaryButton
 import com.phonebrowser.app.ui.components.VertexSecondaryButton
+import com.phonebrowser.app.ui.components.VertexSoftSkyButton
 import com.phonebrowser.app.ui.components.countryCodeToFlagEmoji
 import com.phonebrowser.app.ui.components.springClickable
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
 import com.phonebrowser.app.ui.theme.AtelierSerifFamily
 import com.phonebrowser.app.ui.theme.CloudSelected
@@ -148,6 +149,7 @@ fun ProfilesScreen(
 
     val profiles by repository.profiles.collectAsState()
     val slots by slotManager.slots.collectAsState()
+    val workspace by slotManager.workspace.collectAsState()
     val proxyNodes by repository.proxyNodes.collectAsState()
     val prereqState by prerequisiteMonitor.state.collectAsState()
     val preProxyUrl by repository.preProxyUrl.collectAsState()
@@ -157,25 +159,59 @@ fun ProfilesScreen(
     var showBatchDialog by remember { mutableStateOf(false) }
     var showPrerequisiteSheet by remember { mutableStateOf(false) }
     var pendingLaunchProfile by remember { mutableStateOf<BrowserProfile?>(null) }
+    var blockedConflict by remember { mutableStateOf<IpCollisionConflict?>(null) }
+    var swapNodeTargetProfile by remember { mutableStateOf<BrowserProfile?>(null) }
+    var showSwapNodePicker by remember { mutableStateOf(false) }
+    var showSwapProxyLibrary by remember { mutableStateOf(false) }
     val busyMap = remember { mutableStateMapOf<String, String>() }
 
     val groups = remember(profiles) {
         listOf("全部") + profiles.map { it.groupName.ifBlank { "默认分组" } }.distinct()
     }
-    val collisionMap = remember(profiles) { repository.getIpCollisionMap() }
+    val collisionByIdMap = remember(profiles) { repository.getIpCollisionByIdMap() }
+    val workspaceById = remember(workspace) { workspace.associateBy { it.profileId } }
 
     val runningSlotState = slots.firstOrNull { it.profileId != null }
-    val runningProfile = remember(profiles, runningSlotState?.profileId) {
-        runningSlotState?.profileId?.let { pid -> profiles.find { it.id == pid } }
+    val activeWorkspaceEntry = workspace.firstOrNull { it.state == WorkspaceContainerState.ACTIVE }
+    val activeProfileId = activeWorkspaceEntry?.profileId ?: runningSlotState?.profileId
+    val runningProfile = remember(profiles, activeProfileId) {
+        activeProfileId?.let { pid -> profiles.find { it.id == pid } }
+    }
+    val suspendedCount = remember(workspace) {
+        workspace.count { it.state == WorkspaceContainerState.SUSPENDED }
     }
 
-    // Featured 3-card Vertex Stacked Deck (running profile first, then top profiles)
-    val deckProfiles = remember(profiles, runningProfile?.id) {
+    fun resolveWorkspaceState(profileId: String): WorkspaceContainerState {
+        if (profileId == activeProfileId) return WorkspaceContainerState.ACTIVE
+        return workspaceById[profileId]?.state ?: WorkspaceContainerState.CLOSED
+    }
+
+    fun canRotateProfileWhenClosed(profile: BrowserProfile): Boolean =
+        proxyManager.canRotateProfileIp(profile)
+
+    fun canSwapStaticNodeWhenClosed(profile: BrowserProfile, canRotate: Boolean): Boolean =
+        !canRotate && (
+            profile.proxyBinding.mode == ProxyBindingMode.MANUAL ||
+                profile.proxyBinding.mode == ProxyBindingMode.POOL_NODE
+            )
+
+    // Featured 3-card Vertex Stacked Deck (running profile first, then suspended, then remaining profiles)
+    val deckProfiles = remember(profiles, activeProfileId, workspace) {
         if (profiles.isEmpty()) emptyList()
         else {
+            val suspendedIds = workspace
+                .filter { it.state == WorkspaceContainerState.SUSPENDED }
+                .sortedByDescending { it.lastActiveAt }
+                .map { it.profileId }
             val ordered = buildList {
                 runningProfile?.let { add(it) }
-                profiles.forEach { if (it.id != runningProfile?.id) add(it) }
+                suspendedIds.forEach { sid ->
+                    if (sid != runningProfile?.id) {
+                        profiles.find { it.id == sid }?.let { add(it) }
+                    }
+                }
+                val addedIds = map { it.id }.toSet()
+                profiles.forEach { if (it.id !in addedIds) add(it) }
             }
             ordered.take(3)
         }
@@ -208,12 +244,30 @@ fun ProfilesScreen(
     }
 
     val executeLaunchProfile: (BrowserProfile) -> Unit = { profile ->
-        scope.launch {
-            busyMap[profile.id] = "启动中"
-            val res = slotManager.launchProfile(context, profile)
-            busyMap.remove(profile.id)
-            res.onFailure { err ->
-                Toast.makeText(context, err.message ?: "启动失败", Toast.LENGTH_LONG).show()
+        slotManager.reconcileProcessState()
+        val liveActiveId = slotManager.workspace.value
+            .firstOrNull { it.state == WorkspaceContainerState.ACTIVE }?.profileId
+            ?: slotManager.slots.value.firstOrNull { it.profileId != null }?.profileId
+        if (liveActiveId != null && liveActiveId != profile.id) {
+            // Another container is currently ACTIVE: hand off to foreground hot-relay transition Activity
+            val switchIntent = Intent(context, ContainerSwitchActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(ContainerSwitchActivity.EXTRA_TARGET_PROFILE_ID, profile.id)
+                putExtra(ContainerSwitchActivity.EXTRA_FROM_BROWSER, false)
+            }
+            context.startActivity(switchIntent)
+        } else {
+            scope.launch {
+                busyMap[profile.id] = "启动中"
+                val res = slotManager.launchProfile(context, profile)
+                busyMap.remove(profile.id)
+                res.onFailure { err ->
+                    if (err is IpCollisionException) {
+                        blockedConflict = err.conflict
+                    } else {
+                        Toast.makeText(context, err.message ?: "启动失败", Toast.LENGTH_LONG).show()
+                    }
+                }
             }
         }
     }
@@ -225,30 +279,74 @@ fun ProfilesScreen(
             scope.launch {
                 busyMap[profile.id] = "检测中"
                 val check = prerequisiteMonitor.checkNow(showCheckingIndicator = false)
+                busyMap.remove(profile.id)
                 if (!check.isSatisfied) {
-                    busyMap.remove(profile.id)
                     pendingLaunchProfile = profile
                     showPrerequisiteSheet = true
                 } else {
-                    busyMap[profile.id] = "启动中"
-                    val res = slotManager.launchProfile(context, profile)
-                    busyMap.remove(profile.id)
-                    res.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "启动失败", Toast.LENGTH_LONG).show()
-                    }
+                    executeLaunchProfile(profile)
                 }
             }
+        }
+    }
+
+    val closeContainerAction: (BrowserProfile) -> Unit = { profile ->
+        scope.launch {
+            busyMap[profile.id] = "关闭中"
+            val res = slotManager.closeProfileCompletely(profile.id)
+            busyMap.remove(profile.id)
+            val msg = if (res.ok) "已关闭 ${profile.name}，可安全换 IP"
+            else res.lastError ?: "关闭容器失败"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
     val rotateProfileAction: (BrowserProfile) -> Unit = { profile ->
         scope.launch {
             busyMap[profile.id] = "换IP"
-            val resp = proxyManager.rotateActiveProfileIp(profile.id)
+            val resp = proxyManager.rotateClosedProfileIp(profile.id)
             busyMap.remove(profile.id)
             val msg = if (resp.ok) "已切换 ${resp.exitIp} (${resp.countryCode})"
             else "换IP失败: ${resp.lastError}"
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val clearCacheAction: (BrowserProfile) -> Unit = { profile ->
+        scope.launch {
+            slotManager.clearProfileStorageSafely(profile.id)
+            Toast.makeText(context, "已清空独立缓存", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val deleteProfileAction: (BrowserProfile) -> Unit = { profile ->
+        scope.launch {
+            slotManager.deleteProfileSafely(profile.id)
+            Toast.makeText(context, "已删除环境", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val applySwappedProxyNode: (BrowserProfile, String) -> Unit = { target, nodeId ->
+        if (slotManager.isProfileOpenOrSuspended(target.id)) {
+            Toast.makeText(context, "容器已开启或挂起，请先关闭容器后再更换节点", Toast.LENGTH_LONG).show()
+        } else {
+            val latest = repository.getProfile(target.id) ?: target
+            val updated = latest.copy(
+                proxyBinding = latest.proxyBinding.copy(
+                    mode = ProxyBindingMode.POOL_NODE,
+                    poolNodeId = nodeId,
+                    poolSessionOverrideUser = "",
+                    poolSessionOverridePass = "",
+                    poolSessionOverrideNodeId = "",
+                    pinnedEndpoint = null,
+                    pinnedEndpointPoolId = "",
+                    lastExitIp = null
+                )
+            )
+            repository.saveProfile(updated)
+            val chosenNode = repository.getProxyNode(nodeId)
+            val nodeHeadline = chosenNode?.let { resolveProxyNodeVisual(it).headline } ?: "代理节点"
+            Toast.makeText(context, "已更换为 $nodeHeadline", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -259,7 +357,7 @@ fun ProfilesScreen(
             if (ep.isFailure) {
                 Toast.makeText(context, "代理无效: ${ep.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
             } else {
-                val info = ProxyChecker.checkEndpoint(ep.getOrThrow())
+                val info = ProxyChecker.checkEndpoint(ep.getOrThrow(), profile.proxyBinding.checkChannel)
                 repository.updateProfileExitIp(profile.id, info)
                 val msg = if (info.isSuccess) "${info.ip} · ${info.countryCode} ${info.city} (${info.latencyMs}ms)"
                 else "检测失败: ${info.error}"
@@ -291,37 +389,48 @@ fun ProfilesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    val statusText = remember(runningProfile, prereqState) {
-                        if (runningProfile != null) {
-                            val ex = runningProfile.proxyBinding.lastExitIp
-                            val flag = countryCodeToFlagEmoji(resolveProfileCountryCode(runningProfile))
-                            val region = ex?.countryCode?.takeIf { it.isNotBlank() } ?: "隔离中"
-                            val lat = ex?.latencyMs?.takeIf { it > 0 }?.let { " ${it}ms" } ?: ""
-                            if (flag != null) "1 运行中 · $flag $region$lat" else "1 运行中 · $region$lat"
-                        } else {
-                            prereqState.topBarPillText
+                    val hasActive = runningProfile != null
+                    val statusText = remember(runningProfile, suspendedCount, prereqState) {
+                        when {
+                            runningProfile != null && suspendedCount > 0 ->
+                                "1 运行中 · $suspendedCount 挂起"
+                            runningProfile != null -> {
+                                val ex = runningProfile.proxyBinding.lastExitIp
+                                val flag = countryCodeToFlagEmoji(resolveProfileCountryCode(runningProfile))
+                                val region = ex?.countryCode?.takeIf { it.isNotBlank() } ?: "隔离中"
+                                val lat = ex?.latencyMs?.takeIf { it > 0 }?.let { " ${it}ms" } ?: ""
+                                if (flag != null) "1 运行中 · $flag $region$lat" else "1 运行中 · $region$lat"
+                            }
+                            suspendedCount > 0 ->
+                                "$suspendedCount 挂起 · 就绪"
+                            else ->
+                                prereqState.topBarPillText
                         }
                     }
                     val pillBg = when {
-                        runningProfile != null -> Alabaster
+                        hasActive -> Alabaster
+                        suspendedCount > 0 -> VertexSkySoft
                         prereqState.isChecking -> VertexSkySoft
                         prereqState.isSatisfied -> DiamondEmeraldSoft
                         else -> DiamondRoseSoft
                     }
                     val pillBorder = when {
-                        runningProfile != null -> SwissLine
+                        hasActive -> SwissLine
+                        suspendedCount > 0 -> Color(0x282563EB)
                         prereqState.isChecking -> Color(0x282563EB)
                         prereqState.isSatisfied -> Color(0x3310B981)
                         else -> DiamondRoseBorder
                     }
                     val pillDotColor = when {
-                        runningProfile != null -> DiamondEmerald
+                        hasActive -> DiamondEmerald
+                        suspendedCount > 0 -> VertexSky
                         prereqState.isChecking -> VertexSky
                         prereqState.isSatisfied -> DiamondEmerald
                         else -> DiamondRose
                     }
                     val pillTextColor = when {
-                        runningProfile != null -> InkPrimary
+                        hasActive -> InkPrimary
+                        suspendedCount > 0 -> VertexSky
                         prereqState.isChecking -> VertexSky
                         prereqState.isSatisfied -> DiamondEmeraldText
                         else -> DiamondRose
@@ -331,6 +440,8 @@ fun ProfilesScreen(
                         shape = CircleShape,
                         border = BorderStroke(1.dp, pillBorder),
                         modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 8.dp)
                             .clip(CircleShape)
                             .clickable {
                                 pendingLaunchProfile = null
@@ -351,7 +462,9 @@ fun ProfilesScreen(
                                 text = statusText,
                                 color = pillTextColor,
                                 fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -370,7 +483,7 @@ fun ProfilesScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.LibraryAdd,
+                                imageVector = AppIcons.LibraryAdd,
                                 contentDescription = "批量创建",
                                 tint = InkPrimary,
                                 modifier = Modifier.size(17.dp)
@@ -488,29 +601,36 @@ fun ProfilesScreen(
                     VertexStackedProfileDeck(
                         profiles = deckProfiles,
                         frontIndex = deckFrontIndex.coerceIn(0, deckProfiles.lastIndex),
-                        runningProfileId = runningProfile?.id,
-                        collisionMap = collisionMap,
+                        activeProfileId = activeProfileId,
+                        workspaceById = workspaceById,
+                        collisionByIdMap = collisionByIdMap,
                         busyMap = busyMap,
+                        canRotateLookup = { p -> canRotateProfileWhenClosed(p) },
+                        canSwapStaticLookup = { p, canRot -> canSwapStaticNodeWhenClosed(p, canRot) },
+                        tabCountLookup = { pid -> slotManager.getProfileTabCount(pid).coerceAtLeast(1) },
                         onChangeFront = { idx ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             deckFrontIndex = idx
                         },
                         onLaunch = launchProfileAction,
+                        onCloseContainer = closeContainerAction,
                         onRotateIp = rotateProfileAction,
+                        onSwapProxyNode = { p ->
+                            swapNodeTargetProfile = p
+                            showSwapNodePicker = true
+                            showSwapProxyLibrary = false
+                        },
                         onCheckIp = checkProfileAction,
                         onEdit = onEditProfile,
                         onClone = { p ->
-                            repository.cloneProfile(p)
+                            repository.cloneProfile(
+                                source = p,
+                                physicalWidthPx = slotManager.resolveHostPhysicalWidthPx()
+                            )
                             Toast.makeText(context, "已复制并刷新指纹种子", Toast.LENGTH_SHORT).show()
                         },
-                        onClearCache = { p ->
-                            repository.clearProfileStorageDir(p.id)
-                            Toast.makeText(context, "已清空独立缓存", Toast.LENGTH_SHORT).show()
-                        },
-                        onDelete = { p ->
-                            proxyManager.stopTunnel(p.id)
-                            repository.deleteProfile(p.id)
-                        }
+                        onClearCache = clearCacheAction,
+                        onDelete = deleteProfileAction
                     )
                 }
             }
@@ -541,7 +661,7 @@ fun ProfilesScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Search,
+                        imageVector = AppIcons.Search,
                         contentDescription = null,
                         tint = InkTertiary,
                         modifier = Modifier.size(18.dp)
@@ -566,7 +686,7 @@ fun ProfilesScreen(
                     }
                     if (searchQuery.isNotEmpty()) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
+                            imageVector = AppIcons.Close,
                             contentDescription = "清除",
                             tint = InkTertiary,
                             modifier = Modifier
@@ -624,10 +744,17 @@ fun ProfilesScreen(
                     }
                 }
 
-                // Single-line compact IP Collision Alert Strip
-                if (collisionMap.isNotEmpty()) {
-                    val first = collisionMap.entries.first()
-                    val collidingProfiles = profiles.filter { p -> p.name in first.value }
+                // Single-line compact IP Collision Alert Strip (ID-keyed & strictly targets CLOSED dynamic profiles)
+                if (collisionByIdMap.isNotEmpty()) {
+                    val profilesById = remember(profiles) { profiles.associateBy { it.id } }
+                    val prioritizedEntry = collisionByIdMap.entries.firstOrNull { (_, ids) ->
+                        ids.any { id ->
+                            val p = profilesById[id] ?: return@any false
+                            resolveWorkspaceState(p.id) == WorkspaceContainerState.CLOSED &&
+                                canRotateProfileWhenClosed(p)
+                        }
+                    } ?: collisionByIdMap.entries.first()
+                    val collidingProfiles = prioritizedEntry.value.mapNotNull { profilesById[it] }
                     Surface(
                         color = DiamondRoseSoft,
                         shape = RoundedCornerShape(11.dp),
@@ -648,7 +775,7 @@ fun ProfilesScreen(
                             ) {
                                 DiamondDot(color = DiamondRose, size = 6.dp)
                                 Text(
-                                    text = "${first.value.size} 个环境共享出口 IP",
+                                    text = "${prioritizedEntry.value.size} 个环境共享出口 IP",
                                     color = DiamondRose,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
@@ -664,8 +791,23 @@ fun ProfilesScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .clickable {
-                                        val target = collidingProfiles.lastOrNull()
-                                        if (target != null) rotateProfileAction(target)
+                                        val closedRotatable = collidingProfiles.lastOrNull { p ->
+                                            resolveWorkspaceState(p.id) == WorkspaceContainerState.CLOSED &&
+                                                canRotateProfileWhenClosed(p)
+                                        }
+                                        if (closedRotatable != null) {
+                                            if (closedRotatable.id !in busyMap) {
+                                                rotateProfileAction(closedRotatable)
+                                            }
+                                        } else {
+                                            val anyRotatable = collidingProfiles.any { canRotateProfileWhenClosed(it) }
+                                            val guidance = if (anyRotatable) {
+                                                "冲突动态容器正在运行或挂起，请先关闭容器后再换 IP"
+                                            } else {
+                                                "冲突容器均为静态或直连代理，请在关闭态通过「⋯」更换代理节点"
+                                            }
+                                            Toast.makeText(context, guidance, Toast.LENGTH_LONG).show()
+                                        }
                                     }
                                     .padding(horizontal = 4.dp, vertical = 2.dp)
                             )
@@ -675,7 +817,7 @@ fun ProfilesScreen(
             }
         }
 
-        // ==================== 4. FLAG + CUSTOM TITLE + DEVICE PROFILE LIST ====================
+        // ==================== 4. FLAG + CUSTOM TITLE + THREE-STATE PROFILE LIST ====================
         if (filtered.isEmpty() && profiles.isNotEmpty()) {
             item(key = "empty_filter") {
                 Box(
@@ -689,35 +831,91 @@ fun ProfilesScreen(
             }
         } else if (listProfiles.isNotEmpty()) {
             items(listProfiles, key = { it.id }) { profile ->
-                val isRunning = runningSlotState?.profileId == profile.id
+                val wsState = resolveWorkspaceState(profile.id)
+                val wsEntry = workspaceById[profile.id]
                 val busyLabel = busyMap[profile.id]
-                val isColliding = profile.proxyBinding.lastExitIp?.ip?.let { collisionMap.containsKey(it) } == true
+                val canRotate = remember(profile, proxyNodes) { canRotateProfileWhenClosed(profile) }
+                val canSwapStatic = remember(profile, canRotate) { canSwapStaticNodeWhenClosed(profile, canRotate) }
+                val tabCount = remember(profile.id, wsEntry?.suspendedAt, wsState) {
+                    if (wsState == WorkspaceContainerState.SUSPENDED) {
+                        slotManager.getProfileTabCount(profile.id).coerceAtLeast(1)
+                    } else 0
+                }
+                val isColliding = profile.proxyBinding.lastExitIp
+                    ?.takeIf { it.isSuccess }
+                    ?.ip
+                    ?.trim()
+                    ?.let { ip -> collisionByIdMap[ip]?.contains(profile.id) == true } == true
 
                 SwissProfileRowCard(
                     profile = profile,
-                    isRunning = isRunning,
+                    workspaceState = wsState,
+                    workspaceEntry = wsEntry,
+                    tabCount = tabCount,
+                    canRotateIpWhenClosed = canRotate,
+                    canSwapStaticProxyNode = canSwapStatic,
                     busyLabel = busyLabel,
                     isIpColliding = isColliding,
                     onCardClick = { onEditProfile(profile) },
                     onLaunch = { launchProfileAction(profile) },
+                    onCloseContainer = { closeContainerAction(profile) },
                     onRotateIp = { rotateProfileAction(profile) },
+                    onSwapProxyNode = {
+                        swapNodeTargetProfile = profile
+                        showSwapNodePicker = true
+                        showSwapProxyLibrary = false
+                    },
                     onCheckIp = { checkProfileAction(profile) },
                     onClone = {
-                        repository.cloneProfile(profile)
+                        repository.cloneProfile(
+                            source = profile,
+                            physicalWidthPx = slotManager.resolveHostPhysicalWidthPx()
+                        )
                         Toast.makeText(context, "已复制并刷新指纹种子", Toast.LENGTH_SHORT).show()
                     },
-                    onClearCache = {
-                        repository.clearProfileStorageDir(profile.id)
-                        Toast.makeText(context, "已清空独立缓存", Toast.LENGTH_SHORT).show()
-                    },
-                    onDelete = {
-                        proxyManager.stopTunnel(profile.id)
-                        repository.deleteProfile(profile.id)
-                    },
+                    onClearCache = { clearCacheAction(profile) },
+                    onDelete = { deleteProfileAction(profile) },
                     modifier = Modifier
                         .animateItem()
                         .padding(horizontal = 18.dp, vertical = 5.dp)
                 )
+            }
+
+            item(key = "home_rotation_rule_strip") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Alabaster)
+                        .border(1.dp, SwissLine, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        DiamondDot(color = InkPrimary, size = 5.dp)
+                        Text(
+                            text = "关闭态仅动态代理可换 IP",
+                            color = InkSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "静态进「⋯」换节点",
+                        color = InkTertiary,
+                        fontSize = 10.5.sp,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -835,7 +1033,8 @@ fun ProfilesScreen(
                             groupName = groupName.ifBlank { "默认分组" },
                             platform = platform.ifBlank { "通用" },
                             proxyBindingTemplate = binding,
-                            startUrl = startUrl.ifBlank { "https://browserleaks.com/ip" }
+                            startUrl = startUrl.ifBlank { "https://browserleaks.com/ip" },
+                            physicalWidthPx = slotManager.resolveHostPhysicalWidthPx()
                         )
                         showBatchDialog = false
                         Toast.makeText(context, "已生成 $count 个独立环境", Toast.LENGTH_SHORT).show()
@@ -873,6 +1072,83 @@ fun ProfilesScreen(
             }
         )
     }
+
+    blockedConflict?.let { conflict ->
+        val targetProf = remember(conflict.targetProfileId, profiles) {
+            repository.getProfile(conflict.targetProfileId)
+        }
+        val targetCanRotate = remember(targetProf, proxyNodes) {
+            targetProf?.let { canRotateProfileWhenClosed(it) } ?: false
+        }
+        val targetProxyLabel = targetProf?.let { resolveProxyTypeDisplay(it, targetCanRotate) } ?: "目标容器"
+        val peerTabs = remember(conflict.conflictingProfileId) {
+            slotManager.getProfileTabCount(conflict.conflictingProfileId).coerceAtLeast(1)
+        }
+
+        IpCollisionBlockSheet(
+            conflict = conflict,
+            targetProxyLabel = targetProxyLabel,
+            conflictingTabCount = peerTabs,
+            reassuranceText = "当前容器运行不受影响",
+            secondaryButtonText = if (activeProfileId != null) "返回当前容器" else "暂不开启",
+            onForceCloseAndSwitch = {
+                blockedConflict = null
+                val target = repository.getProfile(conflict.targetProfileId) ?: return@IpCollisionBlockSheet
+                scope.launch {
+                    busyMap[target.id] = "切换中"
+                    val res = slotManager.launchProfile(
+                        callerContext = context,
+                        profile = target,
+                        forceCloseConflictProfileId = conflict.conflictingProfileId
+                    )
+                    busyMap.remove(target.id)
+                    res.onFailure { err ->
+                        if (err is IpCollisionException) {
+                            blockedConflict = err.conflict
+                        } else {
+                            Toast.makeText(context, err.message ?: "启动失败", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            },
+            onReturnToCurrent = { blockedConflict = null }
+        )
+    }
+
+    swapNodeTargetProfile?.let { target ->
+        if (showSwapProxyLibrary) {
+            ProxyLibrarySheet(
+                repository = repository,
+                slotManager = slotManager,
+                selectedNodeId = target.proxyBinding.poolNodeId,
+                onSelectNode = { nodeId ->
+                    applySwappedProxyNode(target, nodeId)
+                },
+                onDismiss = {
+                    showSwapProxyLibrary = false
+                    swapNodeTargetProfile = null
+                }
+            )
+        } else if (showSwapNodePicker) {
+            ProxyNodePickerSheet(
+                nodes = proxyNodes,
+                selectedNodeId = target.proxyBinding.poolNodeId,
+                onSelectNode = { nodeId ->
+                    applySwappedProxyNode(target, nodeId)
+                },
+                onOpenManage = {
+                    showSwapNodePicker = false
+                    showSwapProxyLibrary = true
+                },
+                onDismiss = {
+                    showSwapNodePicker = false
+                    if (!showSwapProxyLibrary) {
+                        swapNodeTargetProfile = null
+                    }
+                }
+            )
+        }
+    }
 }
 
 private fun circularMod(value: Float, count: Int): Float {
@@ -902,12 +1178,18 @@ private fun smoothStep(t: Float): Float {
 private fun VertexStackedProfileDeck(
     profiles: List<BrowserProfile>,
     frontIndex: Int,
-    runningProfileId: String?,
-    collisionMap: Map<String, List<String>>,
+    activeProfileId: String?,
+    workspaceById: Map<String, WorkspaceEntry>,
+    collisionByIdMap: Map<String, List<String>>,
     busyMap: Map<String, String>,
+    canRotateLookup: (BrowserProfile) -> Boolean,
+    canSwapStaticLookup: (BrowserProfile, Boolean) -> Boolean,
+    tabCountLookup: (String) -> Int,
     onChangeFront: (Int) -> Unit,
     onLaunch: (BrowserProfile) -> Unit,
+    onCloseContainer: (BrowserProfile) -> Unit,
     onRotateIp: (BrowserProfile) -> Unit,
+    onSwapProxyNode: (BrowserProfile) -> Unit,
     onCheckIp: (BrowserProfile) -> Unit,
     onEdit: (BrowserProfile) -> Unit,
     onClone: (BrowserProfile) -> Unit,
@@ -1092,12 +1374,29 @@ private fun VertexStackedProfileDeck(
             profiles.forEachIndexed { idx, profile ->
                 val d = if (count <= 1) 0f else circularMod(idx - wheelPos.value, count)
                 val isDominantFront = idx == currentVisualFront
-                val isLive = profile.id == runningProfileId
-                val isColliding = profile.proxyBinding.lastExitIp?.ip?.let { collisionMap.containsKey(it) } == true
+                val wsEntry = workspaceById[profile.id]
+                val wsState = if (profile.id == activeProfileId) {
+                    WorkspaceContainerState.ACTIVE
+                } else {
+                    wsEntry?.state ?: WorkspaceContainerState.CLOSED
+                }
+                val isLive = wsState == WorkspaceContainerState.ACTIVE
+                val isSuspended = wsState == WorkspaceContainerState.SUSPENDED
+                val isColliding = profile.proxyBinding.lastExitIp
+                    ?.takeIf { it.isSuccess }
+                    ?.ip
+                    ?.trim()
+                    ?.let { ip -> collisionByIdMap[ip]?.contains(profile.id) == true } == true
+                val canRotate = canRotateLookup(profile)
+                val canSwapStatic = canSwapStaticLookup(profile, canRotate)
                 val busyLabel = busyMap[profile.id]
-                val countryCode = resolveProfileCountryCode(profile)
+                val countryCode = wsEntry?.lockedCountryCode?.trim()?.uppercase()?.takeIf { it.length == 2 }
+                    ?: resolveProfileCountryCode(profile)
                 val flagEmoji = remember(countryCode) { countryCodeToFlagEmoji(countryCode) }
                 val deviceDisplay = buildDeviceDisplay(profile)
+                val tabCount = remember(profile.id, wsEntry?.suspendedAt, wsState) {
+                    if (isSuspended) tabCountLookup(profile.id) else 0
+                }
 
                 val frontSlotY = (count - 1).coerceAtLeast(0) * spineStepPx
                 val backScale = 1.0f - (count - 1).coerceAtLeast(0) * 0.055f
@@ -1145,6 +1444,7 @@ private fun VertexStackedProfileDeck(
 
                 val activeBorderTarget = when {
                     isLive -> Color(0x6610B981)
+                    isSuspended -> Color(0x4D2563EB)
                     isColliding -> DiamondRoseBorder
                     isDragging -> Color(0x662563EB)
                     else -> Color(0xFFDADADA)
@@ -1219,14 +1519,14 @@ private fun VertexStackedProfileDeck(
                                         )
                                     } else {
                                         Icon(
-                                            imageVector = Icons.Outlined.Public,
+                                            imageVector = AppIcons.Public,
                                             contentDescription = null,
                                             tint = InkSecondary,
                                             modifier = Modifier.size((13f + 7f * frontness).dp)
                                         )
                                     }
                                 }
-                                if ((isLive || isColliding) && menuAlpha > 0.05f) {
+                                if ((isLive || isSuspended || isColliding) && menuAlpha > 0.05f) {
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
@@ -1237,7 +1537,11 @@ private fun VertexStackedProfileDeck(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         DiamondDot(
-                                            color = if (isLive) DiamondEmerald else DiamondRose,
+                                            color = when {
+                                                isLive -> DiamondEmerald
+                                                isSuspended -> VertexSky
+                                                else -> DiamondRose
+                                            },
                                             size = 5.5.dp
                                         )
                                     }
@@ -1287,54 +1591,70 @@ private fun VertexStackedProfileDeck(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.graphicsLayer { alpha = menuAlpha }
                                     ) {
-                                        if (isLive) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Text(
+                                        when (wsState) {
+                                            WorkspaceContainerState.ACTIVE -> {
+                                                HomeStateBadge(
                                                     text = "运行中",
-                                                    color = DiamondEmeraldText,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold
+                                                    bg = DiamondEmeraldSoft,
+                                                    border = Color(0x3310B981),
+                                                    dot = DiamondEmerald,
+                                                    fg = DiamondEmeraldText
                                                 )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(5.dp)
-                                                        .clip(CircleShape)
-                                                        .background(DiamondEmerald)
+                                                Spacer(Modifier.width(6.dp))
+                                            }
+                                            WorkspaceContainerState.SUSPENDED -> {
+                                                HomeStateBadge(
+                                                    text = "已挂起",
+                                                    bg = VertexSkySoft,
+                                                    border = Color(0x282563EB),
+                                                    dot = VertexSky,
+                                                    fg = VertexSky
                                                 )
                                             }
-                                            Spacer(Modifier.width(8.dp))
+                                            WorkspaceContainerState.CLOSED -> {
+                                                HomeNeutralBadge(text = "已关闭")
+                                                Spacer(Modifier.width(6.dp))
+                                            }
                                         }
-                                        Icon(
-                                            imageVector = Icons.Outlined.MoreHoriz,
-                                            contentDescription = "更多",
-                                            tint = InkTertiary,
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(CircleShape)
-                                                .clickable(enabled = interactiveEnabled) { menuExpanded = true }
-                                                .padding(1.dp)
-                                        )
-                                        if (menuExpanded) {
-                                            ProfileActionSheet(
-                                                profile = profile,
-                                                countryCode = resolveProfileCountryCode(profile),
-                                                onDismiss = { menuExpanded = false },
-                                                onEdit = { onEdit(profile) },
-                                                onCheckIp = { onCheckIp(profile) },
-                                                onClone = { onClone(profile) },
-                                                onClearCache = { onClearCache(profile) },
-                                                onDelete = { onDelete(profile) }
+                                        if (!isSuspended) {
+                                            Icon(
+                                                imageVector = AppIcons.MoreHoriz,
+                                                contentDescription = "更多",
+                                                tint = InkTertiary,
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable(enabled = interactiveEnabled) { menuExpanded = true }
+                                                    .padding(1.dp)
                                             )
+                                            if (menuExpanded) {
+                                                ProfileActionSheet(
+                                                    profile = profile,
+                                                    countryCode = resolveProfileCountryCode(profile),
+                                                    workspaceState = wsState,
+                                                    canRotateIpWhenClosed = canRotate,
+                                                    canSwapStaticProxyNode = canSwapStatic,
+                                                    onDismiss = { menuExpanded = false },
+                                                    onRotateIp = if (wsState == WorkspaceContainerState.CLOSED && canRotate) {
+                                                        { onRotateIp(profile) }
+                                                    } else null,
+                                                    onSwapProxyNode = if (wsState == WorkspaceContainerState.CLOSED && canSwapStatic) {
+                                                        { onSwapProxyNode(profile) }
+                                                    } else null,
+                                                    onEdit = { onEdit(profile) },
+                                                    onCheckIp = { onCheckIp(profile) },
+                                                    onClone = { onClone(profile) },
+                                                    onClearCache = { onClearCache(profile) },
+                                                    onDelete = { onDelete(profile) }
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
 
-                        // Bottom Row (IP + Rotate + Launch CTA) fades in cleanly as card arrives at front
+                        // Bottom Row (IP / Tabs + 3-state CTA) fades in cleanly as card arrives at front
                         if (bottomAlpha > 0.02f) {
                             Row(
                                 modifier = Modifier
@@ -1343,41 +1663,83 @@ private fun VertexStackedProfileDeck(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                val exit = profile.proxyBinding.lastExitIp
-                                val ipInfo = when {
-                                    exit?.isSuccess == true ->
-                                        "${exit.ip}" + if (exit.latencyMs > 0) " · ${exit.latencyMs}ms" else ""
-                                    profile.proxyBinding.mode == ProxyBindingMode.DIRECT -> "直连模式"
-                                    else -> profile.proxyBinding.mode.shortLabel()
+                                val lockedIp = wsEntry?.lockedExitIp?.takeIf { it.isNotBlank() }
+                                val exit = profile.proxyBinding.lastExitIp?.takeIf { it.isSuccess }
+                                val effectiveIp = lockedIp ?: exit?.ip
+                                val ipInfoAnnotated = when {
+                                    isSuspended -> buildCardSubtitleAnnotated(
+                                        prefix = "$tabCount 标签 · ",
+                                        monoTail = effectiveIp ?: if (profile.proxyBinding.mode == ProxyBindingMode.DIRECT) "本机出口" else "已锁定",
+                                        tailIsMono = !effectiveIp.isNullOrBlank()
+                                    )
+                                    profile.proxyBinding.mode == ProxyBindingMode.DIRECT ->
+                                        AnnotatedString("直连 · 本机出口")
+                                    !effectiveIp.isNullOrBlank() -> buildCardSubtitleAnnotated(
+                                        prefix = "${resolveProxyTypeDisplay(profile, canRotate)} · ",
+                                        monoTail = effectiveIp,
+                                        tailIsMono = true
+                                    )
+                                    else -> AnnotatedString(resolveProxyTypeDisplay(profile, canRotate))
                                 }
                                 Text(
-                                    text = ipInfo,
+                                    text = ipInfoAnnotated,
                                     color = if (isColliding) DiamondRose else InkTertiary,
-                                    fontFamily = AtelierMonoFamily,
                                     fontSize = 11.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f).padding(end = 10.dp)
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                                 )
 
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (profile.proxyBinding.mode != ProxyBindingMode.DIRECT) {
-                                        RotateIconChip(
-                                            busy = busyLabel == "换IP",
-                                            onClick = { if (interactiveEnabled) onRotateIp(profile) }
-                                        )
+                                    when (wsState) {
+                                        WorkspaceContainerState.ACTIVE -> {
+                                            VertexPrimaryButton(
+                                                text = busyLabel ?: "进入",
+                                                enabled = interactiveEnabled,
+                                                loading = busyLabel != null,
+                                                onClick = { onLaunch(profile) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 7.dp)
+                                            )
+                                        }
+                                        WorkspaceContainerState.SUSPENDED -> {
+                                            VertexSecondaryButton(
+                                                text = if (busyLabel == "关闭中") "关闭中" else "关闭",
+                                                enabled = interactiveEnabled && busyLabel == null,
+                                                onClick = { onCloseContainer(profile) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)
+                                            )
+                                            VertexSoftSkyButton(
+                                                text = if (busyLabel != null && busyLabel != "关闭中") busyLabel else "切入",
+                                                enabled = interactiveEnabled,
+                                                loading = busyLabel != null && busyLabel != "关闭中",
+                                                onClick = { onLaunch(profile) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                                            )
+                                        }
+                                        WorkspaceContainerState.CLOSED -> {
+                                            if (canRotate) {
+                                                RotatePillButton(
+                                                    busy = busyLabel == "换IP",
+                                                    enabled = interactiveEnabled && busyLabel == null,
+                                                    onClick = { onRotateIp(profile) }
+                                                )
+                                            }
+                                            VertexPrimaryButton(
+                                                text = if (busyLabel != null && busyLabel != "换IP") busyLabel else "打开",
+                                                enabled = interactiveEnabled && busyLabel != "换IP",
+                                                loading = busyLabel != null && busyLabel != "换IP",
+                                                onClick = { onLaunch(profile) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                                            )
+                                        }
                                     }
-                                    VertexPrimaryButton(
-                                        text = busyLabel ?: if (isLive) "切回" else "启动",
-                                        enabled = interactiveEnabled,
-                                        loading = busyLabel != null && busyLabel != "换IP",
-                                        onClick = { onLaunch(profile) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                                    )
                                 }
                             }
                         } else {
@@ -1426,18 +1788,27 @@ private fun VertexStackedProfileDeck(
 }
 
 /**
- * Clean 3-element Swiss Profile Row Card:
- * Left: National Flag Badge | Middle: Custom Name + Simulated Device | Right: Rotate + Launch CTA.
+ * Clean 3-state Swiss Profile Row Card (Screen 5A):
+ * - ACTIVE (`运行中`): emerald accent, charcoal `进入` + `⋯`, no rotate IP.
+ * - SUSPENDED (`已挂起`): sky accent, `N 标签 · IP`, `关闭` + sky `切入`, no `⋯` / rotate IP.
+ * - CLOSED + dynamic-capable: neutral `已关闭`, compact `⟳ 换IP` pill + `打开` + `⋯`.
+ * - CLOSED + static or DIRECT: neutral `已关闭`, `打开` + `⋯`, no rotate IP.
  */
 @Composable
 private fun SwissProfileRowCard(
     profile: BrowserProfile,
-    isRunning: Boolean,
+    workspaceState: WorkspaceContainerState,
+    workspaceEntry: WorkspaceEntry?,
+    tabCount: Int,
+    canRotateIpWhenClosed: Boolean,
+    canSwapStaticProxyNode: Boolean,
     busyLabel: String?,
     isIpColliding: Boolean,
     onCardClick: () -> Unit,
     onLaunch: () -> Unit,
+    onCloseContainer: () -> Unit,
     onRotateIp: () -> Unit,
+    onSwapProxyNode: () -> Unit,
     onCheckIp: () -> Unit,
     onClone: () -> Unit,
     onClearCache: () -> Unit,
@@ -1445,12 +1816,39 @@ private fun SwissProfileRowCard(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val countryCode = resolveProfileCountryCode(profile)
+    val countryCode = workspaceEntry?.lockedCountryCode?.trim()?.uppercase()?.takeIf { it.length == 2 }
+        ?: resolveProfileCountryCode(profile)
+    val isActive = workspaceState == WorkspaceContainerState.ACTIVE
+    val isSuspended = workspaceState == WorkspaceContainerState.SUSPENDED
+    val isClosed = workspaceState == WorkspaceContainerState.CLOSED
+
+    val lockedIp = workspaceEntry?.lockedExitIp?.takeIf { it.isNotBlank() }
+    val verifiedIp = profile.proxyBinding.lastExitIp?.takeIf { it.isSuccess }?.ip?.takeIf { it.isNotBlank() }
+    val effectiveIp = lockedIp ?: verifiedIp
+    val proxyTypeLabel = resolveProxyTypeDisplay(profile, canRotateIpWhenClosed)
+
+    val subtitleAnnotated = when {
+        isSuspended -> buildCardSubtitleAnnotated(
+            prefix = "${tabCount.coerceAtLeast(1)} 标签 · ",
+            monoTail = effectiveIp ?: if (profile.proxyBinding.mode == ProxyBindingMode.DIRECT) "本机出口" else "已锁定",
+            tailIsMono = !effectiveIp.isNullOrBlank()
+        )
+        profile.proxyBinding.mode == ProxyBindingMode.DIRECT ->
+            AnnotatedString("直连 · 本机出口")
+        !effectiveIp.isNullOrBlank() -> buildCardSubtitleAnnotated(
+            prefix = "$proxyTypeLabel · ",
+            monoTail = effectiveIp,
+            tailIsMono = true
+        )
+        else -> AnnotatedString("$proxyTypeLabel · 待检测")
+    }
 
     SwissCard(
         shape = RoundedCornerShape(15.dp),
+        containerColor = if (isActive) Color(0xFFFBFEFC) else PaperWhite,
         borderColor = when {
-            isRunning -> Color(0x5510B981)
+            isActive -> Color(0x5710B981)
+            isSuspended -> Color(0x422563EB)
             isIpColliding -> DiamondRoseBorder
             else -> SwissLine
         },
@@ -1461,88 +1859,148 @@ private fun SwissProfileRowCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onCardClick)
-                .padding(horizontal = 13.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CountryFlagBadge(
                 countryCode = countryCode,
                 statusColor = when {
-                    isRunning -> DiamondEmerald
+                    isActive -> DiamondEmerald
+                    isSuspended -> VertexSky
                     isIpColliding -> DiamondRose
                     else -> null
                 },
-                size = 42.dp
+                size = 36.dp
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(9.dp))
             Column(
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = profile.name,
+                        color = InkPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    when (workspaceState) {
+                        WorkspaceContainerState.ACTIVE -> HomeStateBadge(
+                            text = "运行中",
+                            bg = DiamondEmeraldSoft,
+                            border = Color(0x3310B981),
+                            dot = DiamondEmerald,
+                            fg = DiamondEmeraldText
+                        )
+                        WorkspaceContainerState.SUSPENDED -> HomeStateBadge(
+                            text = "已挂起",
+                            bg = VertexSkySoft,
+                            border = Color(0x282563EB),
+                            dot = VertexSky,
+                            fg = VertexSky
+                        )
+                        WorkspaceContainerState.CLOSED -> HomeNeutralBadge(text = "已关闭")
+                    }
+                }
                 Text(
-                    text = profile.name,
-                    color = InkPrimary,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = buildDeviceDisplay(profile),
-                    color = InkTertiary,
-                    fontSize = 12.sp,
+                    text = subtitleAnnotated,
+                    color = if (isIpColliding && isClosed) DiamondRose else InkTertiary,
+                    fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (profile.proxyBinding.mode != ProxyBindingMode.DIRECT) {
-                    RotateIconChip(
-                        busy = busyLabel == "换IP",
-                        onClick = onRotateIp
-                    )
+                when (workspaceState) {
+                    WorkspaceContainerState.ACTIVE -> {
+                        VertexPrimaryButton(
+                            text = busyLabel ?: "进入",
+                            loading = busyLabel != null,
+                            onClick = onLaunch,
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    WorkspaceContainerState.SUSPENDED -> {
+                        VertexSecondaryButton(
+                            text = if (busyLabel == "关闭中") "关闭中" else "关闭",
+                            enabled = busyLabel == null,
+                            onClick = onCloseContainer,
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
+                        )
+                        VertexSoftSkyButton(
+                            text = if (busyLabel != null && busyLabel != "关闭中") busyLabel else "切入",
+                            enabled = busyLabel == null,
+                            loading = busyLabel != null && busyLabel != "关闭中",
+                            onClick = onLaunch,
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    WorkspaceContainerState.CLOSED -> {
+                        if (canRotateIpWhenClosed) {
+                            RotatePillButton(
+                                busy = busyLabel == "换IP",
+                                enabled = busyLabel == null,
+                                onClick = onRotateIp
+                            )
+                        }
+                        VertexSecondaryButton(
+                            text = if (busyLabel != null && busyLabel != "换IP") busyLabel else "打开",
+                            enabled = busyLabel == null,
+                            onClick = onLaunch,
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(
+                                horizontal = if (canRotateIpWhenClosed) 9.dp else 11.dp,
+                                vertical = 6.dp
+                            )
+                        )
+                    }
                 }
 
-                if (isRunning) {
-                    VertexPrimaryButton(
-                        text = busyLabel ?: "切回",
-                        loading = busyLabel != null && busyLabel != "换IP",
-                        onClick = onLaunch,
-                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                if (!isSuspended) {
+                    Icon(
+                        imageVector = AppIcons.MoreHoriz,
+                        contentDescription = "更多",
+                        tint = InkTertiary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .clickable { menuExpanded = true }
+                            .padding(1.dp)
                     )
-                } else {
-                    VertexSecondaryButton(
-                        text = busyLabel ?: "启动",
-                        enabled = busyLabel == null,
-                        onClick = onLaunch,
-                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
-                    )
-                }
-
-                Icon(
-                    imageVector = Icons.Outlined.MoreHoriz,
-                    contentDescription = "更多",
-                    tint = InkTertiary,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .clickable { menuExpanded = true }
-                        .padding(2.dp)
-                )
-                if (menuExpanded) {
-                    ProfileActionSheet(
-                        profile = profile,
-                        countryCode = countryCode,
-                        onDismiss = { menuExpanded = false },
-                        onEdit = onCardClick,
-                        onCheckIp = onCheckIp,
-                        onClone = onClone,
-                        onClearCache = onClearCache,
-                        onDelete = onDelete
-                    )
+                    if (menuExpanded) {
+                        ProfileActionSheet(
+                            profile = profile,
+                            countryCode = countryCode,
+                            workspaceState = workspaceState,
+                            canRotateIpWhenClosed = canRotateIpWhenClosed,
+                            canSwapStaticProxyNode = canSwapStaticProxyNode,
+                            onDismiss = { menuExpanded = false },
+                            onRotateIp = if (isClosed && canRotateIpWhenClosed) onRotateIp else null,
+                            onSwapProxyNode = if (isClosed && canSwapStaticProxyNode) onSwapProxyNode else null,
+                            onEdit = onCardClick,
+                            onCheckIp = onCheckIp,
+                            onClone = onClone,
+                            onClearCache = onClearCache,
+                            onDelete = onDelete
+                        )
+                    }
                 }
             }
         }
@@ -1550,45 +2008,125 @@ private fun SwissProfileRowCard(
 }
 
 @Composable
-private fun RotateIconChip(
+private fun HomeStateBadge(
+    text: String,
+    bg: Color,
+    border: Color,
+    dot: Color,
+    fg: Color
+) {
+    Surface(
+        color = bg,
+        shape = CircleShape,
+        border = BorderStroke(0.8.dp, border)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+        ) {
+            DiamondDot(color = dot, size = 4.2.dp)
+            Text(
+                text = text,
+                color = fg,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeNeutralBadge(text: String) {
+    Surface(
+        color = Alabaster,
+        shape = CircleShape,
+        border = BorderStroke(0.8.dp, SwissLine)
+    ) {
+        Text(
+            text = text,
+            color = InkTertiary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 5.5.dp, vertical = 1.5.dp)
+        )
+    }
+}
+
+@Composable
+private fun RotatePillButton(
     busy: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val rotation = remember { Animatable(0f) }
 
-    Box(
+    Row(
         modifier = Modifier
-            .size(32.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(Alabaster)
             .border(1.dp, SwissLine, RoundedCornerShape(9.dp))
-            .springClickable(enabled = !busy, haptic = true) {
+            .springClickable(enabled = enabled && !busy, haptic = true) {
                 scope.launch {
                     rotation.snapTo(0f)
                     rotation.animateTo(360f, tween(580, easing = FastOutSlowInEasing))
                 }
                 onClick()
-            },
-        contentAlignment = Alignment.Center
+            }
+            .padding(horizontal = 7.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         if (busy) {
             CircularProgressIndicator(
                 color = VertexSky,
-                strokeWidth = 1.8.dp,
-                modifier = Modifier.size(14.dp)
+                strokeWidth = 1.6.dp,
+                modifier = Modifier.size(12.dp)
             )
         } else {
             Icon(
-                imageVector = Icons.Outlined.Sync,
+                imageVector = AppIcons.Sync,
                 contentDescription = "换IP",
                 tint = InkSecondary,
                 modifier = Modifier
-                    .size(15.dp)
+                    .size(12.5.dp)
                     .graphicsLayer { rotationZ = rotation.value }
             )
         }
+        Text(
+            text = "换IP",
+            color = InkPrimary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
     }
+}
+
+private fun buildCardSubtitleAnnotated(
+    prefix: String,
+    monoTail: String,
+    tailIsMono: Boolean
+): AnnotatedString = buildAnnotatedString {
+    append(prefix)
+    if (tailIsMono) {
+        withStyle(SpanStyle(fontFamily = AtelierMonoFamily)) {
+            append(monoTail)
+        }
+    } else {
+        append(monoTail)
+    }
+}
+
+private fun resolveProxyTypeDisplay(profile: BrowserProfile, canRotate: Boolean): String = when (profile.proxyBinding.mode) {
+    ProxyBindingMode.DIRECT -> "直连"
+    ProxyBindingMode.DYNAMIC_TEMPLATE,
+    ProxyBindingMode.DYNAMIC_API_POOL -> "动态住宅"
+    ProxyBindingMode.MANUAL,
+    ProxyBindingMode.POOL_NODE -> if (canRotate) "动态住宅" else "静态节点"
 }
 
 /**
@@ -1617,11 +2155,4 @@ private fun buildDeviceDisplay(profile: BrowserProfile): String {
         brand.isNotBlank() -> brand
         else -> fp.osType.label
     }
-}
-
-private fun ProxyBindingMode.shortLabel(): String = when (this) {
-    ProxyBindingMode.DIRECT -> "直连"
-    ProxyBindingMode.MANUAL -> "手动代理"
-    ProxyBindingMode.POOL_NODE -> "已有代理"
-    else -> "代理"
 }

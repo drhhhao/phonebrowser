@@ -42,21 +42,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBackIos
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Casino
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Smartphone
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -88,6 +73,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phonebrowser.app.browser.BrowserSlotManager
+import com.phonebrowser.app.browser.GeckoConfigBuilder
 import com.phonebrowser.app.data.model.AutoOrCustomMode
 import com.phonebrowser.app.data.model.AutoOrCustomTextMode
 import com.phonebrowser.app.data.model.BluetoothMode
@@ -142,6 +129,7 @@ import com.phonebrowser.app.ui.components.VertexSegmentedControl
 import com.phonebrowser.app.ui.components.VertexSoftSkyButton
 import com.phonebrowser.app.ui.components.springClickable
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
 import com.phonebrowser.app.ui.theme.AtelierSerifFamily
 import com.phonebrowser.app.ui.theme.DiamondAmber
@@ -170,6 +158,7 @@ fun ProfileEditorScreen(
     initialProfile: BrowserProfile?,
     repository: ProfileRepository,
     proxyManager: ProxyManager,
+    slotManager: BrowserSlotManager? = null,
     prerequisiteMonitor: ProxyPrerequisiteMonitor,
     onOpenPreProxySettings: () -> Unit,
     onBack: () -> Unit,
@@ -185,15 +174,23 @@ fun ProfileEditorScreen(
     val prereqState by prerequisiteMonitor.state.collectAsState()
 
     val isCreateMode = initialProfile == null
+    val hostPhysicalWidthPx = remember(context, slotManager) {
+        slotManager?.resolveHostPhysicalWidthPx()
+            ?: run {
+                val dm = context.resources.displayMetrics
+                minOf(dm.widthPixels, dm.heightPixels).takeIf { it > 0 }
+                    ?: GeckoConfigBuilder.DEFAULT_PHYSICAL_WIDTH_PX
+            }
+    }
 
     var draft by remember(initialProfile?.id) {
         mutableStateOf(
             initialProfile ?: BrowserProfile(
                 name = "新窗口-${(100..999).random()}",
-                fingerprint = DeviceTemplates.applyTemplate(
-                    FingerprintConfig(),
-                    DeviceTemplates.randomAndroidDevice(),
-                    regenerateSeed = true
+                fingerprint = repository.allocateAntiCollisionFingerprint(
+                    targetGroupName = "默认分组",
+                    baseFingerprint = FingerprintConfig(),
+                    physicalWidthPx = hostPhysicalWidthPx
                 )
             )
         )
@@ -238,19 +235,18 @@ fun ProfileEditorScreen(
             diceRotation.snapTo(0f)
             diceRotation.animateTo(360f, tween(520, easing = FastOutSlowInEasing))
         }
-        val randomDevice = DeviceTemplates.randomAndroidDevice()
-        val applied = DeviceTemplates.applyTemplate(
-            draft.fingerprint,
-            randomDevice,
-            regenerateSeed = true
+        val allocated = repository.allocateAntiCollisionFingerprint(
+            targetGroupName = draft.groupName.ifBlank { "默认分组" },
+            baseFingerprint = draft.fingerprint,
+            physicalWidthPx = hostPhysicalWidthPx
         )
         draft = draft.copy(
-            fingerprint = applied.copy(
-                deviceName = RoxyUtils.generateDeviceName(randomDevice.model, applied.seed),
-                macAddress = RoxyUtils.generateMacAddress(applied.seed)
+            fingerprint = allocated.copy(
+                deviceName = RoxyUtils.generateDeviceName(allocated.deviceModel, allocated.seed),
+                macAddress = RoxyUtils.generateMacAddress(allocated.seed)
             )
         )
-        Toast.makeText(context, "已随机 ${randomDevice.brand} ${randomDevice.model}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "已随机 ${allocated.deviceBrand} ${allocated.deviceModel}", Toast.LENGTH_SHORT).show()
     }
 
     Column(
@@ -276,7 +272,7 @@ fun ProfileEditorScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBackIos,
+                    imageVector = AppIcons.ArrowBackIos,
                     contentDescription = "返回",
                     tint = InkPrimary,
                     modifier = Modifier.size(15.dp)
@@ -311,7 +307,7 @@ fun ProfileEditorScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Casino,
+                        imageVector = AppIcons.Casino,
                         contentDescription = "随机指纹",
                         tint = InkPrimary,
                         modifier = Modifier
@@ -417,7 +413,7 @@ fun ProfileEditorScreen(
                                                 fontWeight = FontWeight.Medium
                                             )
                                             Icon(
-                                                imageVector = Icons.Outlined.ChevronRight,
+                                                imageVector = AppIcons.ChevronRight,
                                                 contentDescription = "选择分组",
                                                 tint = InkTertiary,
                                                 modifier = Modifier.size(16.dp)
@@ -459,7 +455,7 @@ fun ProfileEditorScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
                                                     Text(tag, color = InkPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                                                    Icon(Icons.Outlined.Close, contentDescription = "移除", tint = InkTertiary, modifier = Modifier.size(11.dp))
+                                                    Icon(AppIcons.Close, contentDescription = "移除", tint = InkTertiary, modifier = Modifier.size(11.dp))
                                                 }
                                             }
                                             Box(
@@ -638,7 +634,7 @@ fun ProfileEditorScreen(
                                                 .border(1.dp, SwissLine, RoundedCornerShape(10.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Outlined.Smartphone, contentDescription = null, tint = InkPrimary, modifier = Modifier.size(18.dp))
+                                            Icon(AppIcons.Smartphone, contentDescription = null, tint = InkPrimary, modifier = Modifier.size(18.dp))
                                         }
                                         Spacer(Modifier.width(11.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -691,7 +687,7 @@ fun ProfileEditorScreen(
                                             )
                                         }
                                         Text("更换", color = VertexSky, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = VertexSky, modifier = Modifier.size(16.dp))
+                                        Icon(AppIcons.ChevronRight, contentDescription = null, tint = VertexSky, modifier = Modifier.size(16.dp))
                                     }
                                     InsetDivider()
                                     // User-Agent compact row
@@ -720,7 +716,7 @@ fun ProfileEditorScreen(
                                                 modifier = Modifier.weight(1f)
                                             )
                                             Icon(
-                                                imageVector = Icons.Outlined.Refresh,
+                                                imageVector = AppIcons.Refresh,
                                                 contentDescription = "刷新UA",
                                                 tint = InkSecondary,
                                                 modifier = Modifier
@@ -792,7 +788,7 @@ fun ProfileEditorScreen(
                                             monospace = true,
                                             trailing = {
                                                 Icon(
-                                                    imageVector = Icons.Outlined.DeleteOutline,
+                                                    imageVector = AppIcons.DeleteOutline,
                                                     contentDescription = "删除",
                                                     tint = InkTertiary,
                                                     modifier = Modifier
@@ -833,7 +829,7 @@ fun ProfileEditorScreen(
                                                 fontWeight = FontWeight.Medium
                                             )
                                             Icon(
-                                                imageVector = Icons.Outlined.ChevronRight,
+                                                imageVector = AppIcons.ChevronRight,
                                                 contentDescription = null,
                                                 tint = InkTertiary,
                                                 modifier = Modifier.size(16.dp)
@@ -863,7 +859,22 @@ fun ProfileEditorScreen(
                                         2 -> ProxyBindingMode.POOL_NODE
                                         else -> ProxyBindingMode.MANUAL
                                     }
-                                    draft = draft.copy(proxyBinding = b.copy(mode = newMode))
+                                    if (newMode != b.mode) {
+                                        proxyTestOk = null
+                                        proxyTestLeft = null
+                                        proxyTestRight = null
+                                        draft = draft.copy(
+                                            proxyBinding = b.copy(
+                                                mode = newMode,
+                                                poolSessionOverrideUser = "",
+                                                poolSessionOverridePass = "",
+                                                poolSessionOverrideNodeId = "",
+                                                pinnedEndpoint = null,
+                                                pinnedEndpointPoolId = "",
+                                                lastExitIp = null
+                                            )
+                                        )
+                                    }
                                 }
                             )
 
@@ -1050,7 +1061,7 @@ fun ProfileEditorScreen(
                                                         modifier = Modifier.weight(1f, fill = false)
                                                     )
                                                     Icon(
-                                                        imageVector = Icons.Outlined.ChevronRight,
+                                                        imageVector = AppIcons.ChevronRight,
                                                         contentDescription = null,
                                                         tint = InkTertiary,
                                                         modifier = Modifier.size(16.dp)
@@ -1177,7 +1188,7 @@ fun ProfileEditorScreen(
                                     VertexSoftSkyButton(
                                         text = if (testingProxy) "检测中..." else "检查代理",
                                         loading = testingProxy,
-                                        icon = Icons.Outlined.NetworkCheck,
+                                        icon = AppIcons.NetworkCheck,
                                         onClick = {
                                             scope.launch {
                                                 testingProxy = true
@@ -1408,7 +1419,7 @@ fun ProfileEditorScreen(
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Icon(
-                                            imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            imageVector = if (passwordVisible) AppIcons.VisibilityOff else AppIcons.Visibility,
                                             contentDescription = "显隐密码",
                                             tint = InkTertiary,
                                             modifier = Modifier
@@ -1538,7 +1549,7 @@ fun ProfileEditorScreen(
                                                 )
                                                 VertexSoftSkyButton(
                                                     text = "粘贴导入",
-                                                    icon = Icons.Outlined.ContentPaste,
+                                                    icon = AppIcons.ContentPaste,
                                                     onClick = {
                                                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                         val pasted = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
@@ -1685,7 +1696,7 @@ fun ProfileEditorScreen(
                                                         modifier = Modifier.weight(1f, fill = false)
                                                     )
                                                     Icon(
-                                                        imageVector = Icons.Outlined.ChevronRight,
+                                                        imageVector = AppIcons.ChevronRight,
                                                         contentDescription = null,
                                                         tint = InkTertiary,
                                                         modifier = Modifier.size(16.dp)
@@ -1742,7 +1753,7 @@ fun ProfileEditorScreen(
                                                         modifier = Modifier.weight(1f, fill = false)
                                                     )
                                                     Icon(
-                                                        imageVector = Icons.Outlined.ChevronRight,
+                                                        imageVector = AppIcons.ChevronRight,
                                                         contentDescription = null,
                                                         tint = InkTertiary,
                                                         modifier = Modifier.size(16.dp)
@@ -1799,7 +1810,7 @@ fun ProfileEditorScreen(
                                                         modifier = Modifier.weight(1f, fill = false)
                                                     )
                                                     Icon(
-                                                        imageVector = Icons.Outlined.ChevronRight,
+                                                        imageVector = AppIcons.ChevronRight,
                                                         contentDescription = null,
                                                         tint = InkTertiary,
                                                         modifier = Modifier.size(16.dp)
@@ -2062,7 +2073,7 @@ fun ProfileEditorScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Outlined.Lock,
+                                                    imageVector = AppIcons.Lock,
                                                     contentDescription = null,
                                                     tint = InkTertiary,
                                                     modifier = Modifier.size(12.dp)
@@ -2262,7 +2273,7 @@ fun ProfileEditorScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Outlined.Refresh,
+                                                imageVector = AppIcons.Refresh,
                                                 contentDescription = "重随MAC",
                                                 tint = InkSecondary,
                                                 modifier = Modifier
@@ -2415,7 +2426,7 @@ fun ProfileEditorScreen(
                                         monospace = true,
                                         trailing = {
                                             Icon(
-                                                imageVector = Icons.Outlined.Refresh,
+                                                imageVector = AppIcons.Refresh,
                                                 contentDescription = "刷新种子",
                                                 tint = InkSecondary,
                                                 modifier = Modifier
@@ -2654,7 +2665,7 @@ fun ProfileEditorScreen(
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                     Icon(
-                                                        imageVector = Icons.Outlined.ChevronRight,
+                                                        imageVector = AppIcons.ChevronRight,
                                                         contentDescription = null,
                                                         tint = VertexSky,
                                                         modifier = Modifier.size(16.dp)
@@ -2719,11 +2730,13 @@ fun ProfileEditorScreen(
                 )
             },
             onRandomDevice = {
-                val rnd = DeviceTemplates.randomAndroidDevice()
-                draft = draft.copy(
-                    fingerprint = DeviceTemplates.applyTemplate(draft.fingerprint, rnd, regenerateSeed = true)
+                val allocated = repository.allocateAntiCollisionFingerprint(
+                    targetGroupName = draft.groupName.ifBlank { "默认分组" },
+                    baseFingerprint = draft.fingerprint,
+                    physicalWidthPx = hostPhysicalWidthPx
                 )
-                Toast.makeText(context, "已选用 ${rnd.brand} ${rnd.model}", Toast.LENGTH_SHORT).show()
+                draft = draft.copy(fingerprint = allocated)
+                Toast.makeText(context, "已选用 ${allocated.deviceBrand} ${allocated.deviceModel}", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { showDeviceSheet = false }
         )
@@ -2732,12 +2745,26 @@ fun ProfileEditorScreen(
     if (showProxyLibrarySheet) {
         ProxyLibrarySheet(
             repository = repository,
+            slotManager = slotManager,
             selectedNodeId = draft.proxyBinding.poolNodeId,
             onSelectNode = { nodeId ->
+                val changed = draft.proxyBinding.mode != ProxyBindingMode.POOL_NODE ||
+                    draft.proxyBinding.poolNodeId != nodeId
+                if (changed) {
+                    proxyTestOk = null
+                    proxyTestLeft = null
+                    proxyTestRight = null
+                }
                 draft = draft.copy(
                     proxyBinding = draft.proxyBinding.copy(
                         mode = ProxyBindingMode.POOL_NODE,
-                        poolNodeId = nodeId
+                        poolNodeId = nodeId,
+                        poolSessionOverrideUser = if (changed) "" else draft.proxyBinding.poolSessionOverrideUser,
+                        poolSessionOverridePass = if (changed) "" else draft.proxyBinding.poolSessionOverridePass,
+                        poolSessionOverrideNodeId = if (changed) "" else draft.proxyBinding.poolSessionOverrideNodeId,
+                        pinnedEndpoint = if (changed) null else draft.proxyBinding.pinnedEndpoint,
+                        pinnedEndpointPoolId = if (changed) "" else draft.proxyBinding.pinnedEndpointPoolId,
+                        lastExitIp = if (changed) null else draft.proxyBinding.lastExitIp
                     )
                 )
             },
@@ -2750,10 +2777,23 @@ fun ProfileEditorScreen(
             nodes = proxyNodes,
             selectedNodeId = draft.proxyBinding.poolNodeId,
             onSelectNode = { nodeId ->
+                val changed = draft.proxyBinding.mode != ProxyBindingMode.POOL_NODE ||
+                    draft.proxyBinding.poolNodeId != nodeId
+                if (changed) {
+                    proxyTestOk = null
+                    proxyTestLeft = null
+                    proxyTestRight = null
+                }
                 draft = draft.copy(
                     proxyBinding = draft.proxyBinding.copy(
                         mode = ProxyBindingMode.POOL_NODE,
-                        poolNodeId = nodeId
+                        poolNodeId = nodeId,
+                        poolSessionOverrideUser = if (changed) "" else draft.proxyBinding.poolSessionOverrideUser,
+                        poolSessionOverridePass = if (changed) "" else draft.proxyBinding.poolSessionOverridePass,
+                        poolSessionOverrideNodeId = if (changed) "" else draft.proxyBinding.poolSessionOverrideNodeId,
+                        pinnedEndpoint = if (changed) null else draft.proxyBinding.pinnedEndpoint,
+                        pinnedEndpointPoolId = if (changed) "" else draft.proxyBinding.pinnedEndpointPoolId,
+                        lastExitIp = if (changed) null else draft.proxyBinding.lastExitIp
                     )
                 )
             },
@@ -2912,7 +2952,7 @@ private fun RoxySummaryCard(
                     )
                 }
                 Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    imageVector = AppIcons.KeyboardArrowDown,
                     contentDescription = "展开概要",
                     tint = InkTertiary,
                     modifier = Modifier
@@ -2976,7 +3016,7 @@ private fun RoxySummaryCard(
                                     .clickable(onClick = onRandomize)
                                     .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = null, tint = VertexSky, modifier = Modifier.size(13.dp))
+                                Icon(AppIcons.Refresh, contentDescription = null, tint = VertexSky, modifier = Modifier.size(13.dp))
                                 Text("一键随机", color = VertexSky, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }

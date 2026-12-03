@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.LocaleList
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.system.Os
 import android.util.Log
 import android.view.View
@@ -27,7 +28,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -54,12 +54,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -76,27 +78,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBackIos
-import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Cookie
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.NorthWest
-import androidx.compose.material.icons.outlined.PowerSettingsNew
-import androidx.compose.material.icons.outlined.Radar
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -154,8 +135,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.phonebrowser.app.BuildConfig
 import com.phonebrowser.app.data.model.BookmarkItem
 import com.phonebrowser.app.data.model.BrowserHistoryEntry
+import com.phonebrowser.app.data.model.ContainerListResponse
+import com.phonebrowser.app.data.model.ControlActionResponse
 import com.phonebrowser.app.data.model.DeviceTemplates
 import com.phonebrowser.app.data.model.GeoSpoofMode
 import com.phonebrowser.app.data.model.RuntimePayloadForExtension
@@ -170,6 +154,7 @@ import com.phonebrowser.app.ui.components.BookmarkManagerSheet
 import com.phonebrowser.app.ui.components.BrowserHistorySheet
 import com.phonebrowser.app.ui.components.BrowserPasswordsSheet
 import com.phonebrowser.app.ui.components.CompactTextField
+import com.phonebrowser.app.ui.components.ContainerSwitcherSheet
 import com.phonebrowser.app.ui.components.CountryFlagBadge
 import com.phonebrowser.app.ui.components.CrosshairFrame
 import com.phonebrowser.app.ui.components.DiamondDot
@@ -184,6 +169,7 @@ import com.phonebrowser.app.ui.components.builtInBrandDrawableRes
 import com.phonebrowser.app.ui.components.countryCodeToFlagEmoji
 import com.phonebrowser.app.ui.components.springClickable
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
 import com.phonebrowser.app.ui.theme.AtelierSerifFamily
 import com.phonebrowser.app.ui.theme.DiamondAmber
@@ -226,6 +212,7 @@ import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.MediaSession
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebRequestError
 import java.net.URLEncoder
@@ -278,6 +265,7 @@ open class BrowserActivity : ComponentActivity() {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val controlHttp = OkHttpClient.Builder()
+        .proxy(java.net.Proxy.NO_PROXY)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
@@ -292,6 +280,7 @@ open class BrowserActivity : ComponentActivity() {
     private var profileColor: Long = 0xFF2563EB
     private var controlPort: Int = -1
     private var controlToken: String = ""
+    private var launchSeq: Long = -1L
     private var proxyModeLabel: String = "直连"
     private var initialSavedCookies: String = ""
     private var initialStartUrl: String = "https://browserleaks.com/ip"
@@ -299,6 +288,7 @@ open class BrowserActivity : ComponentActivity() {
     private var initialExtraUrls: List<String> = emptyList()
     private var activeSearchEngine: SearchEngine = SearchEngine.GOOGLE
     private var showWindowNameInBar: Boolean = true
+    private var isWorkspaceResume: Boolean = false
     private var profileDirPath: String = ""
     private var accountLoginUrl: String = ""
     private var accountUsername: String = ""
@@ -321,7 +311,8 @@ open class BrowserActivity : ComponentActivity() {
     private var activeTabIndex by mutableIntStateOf(0)
     private var currentPayload by mutableStateOf<RuntimePayloadForExtension?>(null)
     private var liveStatus by mutableStateOf<ControlStatusResponse?>(null)
-    private var isRotatingIp by mutableStateOf(false)
+    private var workspaceCount by mutableIntStateOf(1)
+    private var resumeTick by mutableIntStateOf(0)
     private var isEngineReady by mutableStateOf(false)
     private var extensionApplied by mutableStateOf(false)
     private var extensionInitFailed by mutableStateOf(false)
@@ -340,18 +331,28 @@ open class BrowserActivity : ComponentActivity() {
     private var initialTabsReady = false
     private var pendingNavigationUrl: String? = null
     private var shuttingDown = false
+    private val geckoShutdownStarted = AtomicBoolean(false)
     private val exitFinalized = AtomicBoolean(false)
+    private val slotCloseNotifier = BrowserSlotCloseNotifier()
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var extensionGuardRunnable: Runnable? = null
     private var extensionRetryRunnable: Runnable? = null
     private var persistTabsRunnable: Runnable? = null
+    private var proceedShutdownRunnable: Runnable? = null
     private var shutdownFallbackRunnable: Runnable? = null
     private var pendingExitCookieSyncRequestId: String? = null
     private var pendingExitCookieSyncCallback: ((String?) -> Unit)? = null
     private var exitCookieSyncTimeoutRunnable: Runnable? = null
     private var startupCookieImportFallbackRunnable: Runnable? = null
     private var cookieSummaryRefreshRunnable: Runnable? = null
+    private val switchStateTracker = BrowserSwitchStateTracker(clockMs = SystemClock::elapsedRealtime)
+    private var switchCookieExportTimeoutRunnable: Runnable? = null
+    private var pendingSwitchCookieJoinCallback: ((savedToMain: Boolean) -> Unit)? = null
+    private var switchCookieJoinTimeoutRunnable: Runnable? = null
+    private val lifecycleController = BrowserSessionLifecycleController()
+    private var backgroundDeactivateRunnable: Runnable? = null
+    private var faviconsTrimmed = false
 
     private val keepTabsOnClose: Boolean get() = currentPayload?.preferences?.keepTabsOnClose ?: true
     private val saveHistoryEnabled: Boolean get() = currentPayload?.preferences?.saveHistory ?: true
@@ -361,13 +362,23 @@ open class BrowserActivity : ComponentActivity() {
     private val closeSlotReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_CLOSE_SLOT) {
-                shutdownProfileProcess()
+                val targetProfileId = intent.getStringExtra(EXTRA_TARGET_PROFILE_ID).orEmpty()
+                if (targetProfileId.isNotBlank() && profileId.isNotBlank() && targetProfileId != profileId) {
+                    return
+                }
+                val preserveTabs = intent.getBooleanExtra(EXTRA_KEEP_TABS_FOR_SUSPEND, false)
+                shutdownProfileProcess(forcePreserveTabs = preserveTabs)
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0, 0xFFFAFAFA.toInt())
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0, 0xFFFAFAFA.toInt())
+        }
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
@@ -394,6 +405,8 @@ open class BrowserActivity : ComponentActivity() {
             SearchEngine.valueOf(intent.getStringExtra(EXTRA_SEARCH_ENGINE).orEmpty())
         }.getOrDefault(SearchEngine.GOOGLE)
         showWindowNameInBar = intent.getBooleanExtra(EXTRA_SHOW_WINDOW_NAME, true)
+        isWorkspaceResume = intent.getBooleanExtra(EXTRA_IS_WORKSPACE_RESUME, false)
+        workspaceCount = intent.getIntExtra(EXTRA_WORKSPACE_COUNT, 1).coerceAtLeast(1)
         val configYamlPath = intent.getStringExtra(EXTRA_CONFIG_YAML_PATH).orEmpty()
         profileDirPath = intent.getStringExtra(EXTRA_PROFILE_DIR_PATH).orEmpty()
         val payloadJsonStr = intent.getStringExtra(EXTRA_PAYLOAD_JSON).orEmpty()
@@ -406,6 +419,7 @@ open class BrowserActivity : ComponentActivity() {
         accountTotpSecret = intent.getStringExtra(EXTRA_ACCOUNT_TOTP_SECRET).orEmpty()
         controlPort = intent.getIntExtra(EXTRA_CONTROL_PORT, -1)
         controlToken = intent.getStringExtra(EXTRA_CONTROL_TOKEN).orEmpty()
+        launchSeq = intent.getLongExtra(EXTRA_LAUNCH_SEQ, -1L)
         proxyModeLabel = intent.getStringExtra(EXTRA_PROXY_MODE).orEmpty()
 
         dataStore = ProfileBrowserDataStore(filesDir, profileId)
@@ -448,7 +462,8 @@ open class BrowserActivity : ComponentActivity() {
             countryCode = initialCountry,
             city = initialCity,
             timezone = currentPayload?.effectiveTimezone.orEmpty(),
-            latencyMs = initialLatency
+            latencyMs = initialLatency,
+            workspaceCount = workspaceCount
         )
 
         @Suppress("DEPRECATION")
@@ -476,6 +491,13 @@ open class BrowserActivity : ComponentActivity() {
                 cfg.setLocales(list)
                 @Suppress("DEPRECATION")
                 resources.updateConfiguration(cfg, resources.displayMetrics)
+                val appRes = applicationContext.resources
+                if (appRes !== resources) {
+                    val appCfg = appRes.configuration
+                    appCfg.setLocales(list)
+                    @Suppress("DEPRECATION")
+                    appRes.updateConfiguration(appCfg, appRes.displayMetrics)
+                }
             }
         }
 
@@ -516,10 +538,11 @@ open class BrowserActivity : ComponentActivity() {
 
     private fun initGeckoRuntime(configYamlPath: String) {
         val builder = GeckoRuntimeSettings.Builder()
-            .consoleOutput(true)
+            .consoleOutput(BuildConfig.DEBUG)
             .javaScriptEnabled(true)
             .automaticFontSizeAdjustment(false)
             .remoteDebuggingEnabled(false)
+            .extensionsProcessEnabled(false)
             .loginAutofillEnabled(!forbidSavePassword)
 
         val orderedLocales = resolveOrderedProcessLocales()
@@ -531,7 +554,7 @@ open class BrowserActivity : ComponentActivity() {
             builder.configFilePath(configYamlPath)
         }
 
-        val runtime = GeckoRuntime.create(this, builder.build())
+        val runtime = GeckoRuntime.create(applicationContext, builder.build())
         runtime.delegate = GeckoRuntime.Delegate {
             // Invoked on UI thread AFTER Gecko completes XPCOM profile-before-change &
             // flushes cookies.sqlite, LocalStorage, IndexedDB, and QuotaManager to disk.
@@ -658,6 +681,15 @@ open class BrowserActivity : ComponentActivity() {
                         if (nativeExtPort == p) {
                             nativeExtPort = null
                             cookieSyncCoordinator.onPortDisconnected()
+                            switchStateTracker.abortInFlightPreSwitchCookieExport()?.let {
+                                switchCookieExportTimeoutRunnable?.let { r -> mainHandler.removeCallbacks(r) }
+                                switchCookieExportTimeoutRunnable = null
+                                val joinCb = pendingSwitchCookieJoinCallback
+                                pendingSwitchCookieJoinCallback = null
+                                switchCookieJoinTimeoutRunnable?.let { r -> mainHandler.removeCallbacks(r) }
+                                switchCookieJoinTimeoutRunnable = null
+                                joinCb?.invoke(false)
+                            }
                         }
                     }
                 })
@@ -673,7 +705,12 @@ open class BrowserActivity : ComponentActivity() {
         if (tabs.isEmpty() && geckoRuntime != null) {
             // Open an empty GeckoSession with NO loadUri() (zero network traffic!) so GeckoView
             // fires browser-delayed-startup-finished and wakes already-installed extensions on 2nd+ launches.
-            createNewTab(url = null, isStartPage = true, switchToIt = true)
+            createNewTab(
+                url = null,
+                isStartPage = true,
+                switchToIt = true,
+                forceOpenStartPageSession = true
+            )
         }
     }
 
@@ -871,6 +908,31 @@ open class BrowserActivity : ComponentActivity() {
                     return
                 }
 
+                if (switchStateTracker.inFlightSwitchCookieExport &&
+                    switchStateTracker.inFlightSwitchCookieExportRequestId == reqId
+                ) {
+                    switchCookieExportTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+                    switchCookieExportTimeoutRunnable = null
+                    if (ok && cJson.isNotBlank() && canSafelySyncCookiesToMainProcess()) {
+                        val submitted = runCatching {
+                            ioExecutor.execute {
+                                dataStore.markCookiesSynced(cJson)
+                                val savedToMain = postCookiesToControlServerSync(cJson)
+                                mainHandler.post {
+                                    completeInFlightSwitchCookieExport(reqId, savedToMain)
+                                }
+                            }
+                            true
+                        }.getOrDefault(false)
+                        if (!submitted) {
+                            completeInFlightSwitchCookieExport(reqId, savedToMain = false)
+                        }
+                    } else {
+                        completeInFlightSwitchCookieExport(reqId, savedToMain = false)
+                    }
+                    return
+                }
+
                 if (silent) {
                     if (ok && canSafelySyncCookiesToMainProcess()) {
                         markAndPersistCookiesAsync(cJson)
@@ -912,6 +974,7 @@ open class BrowserActivity : ComponentActivity() {
                             markAndPersistCookiesAsync(confirmedJson)
                         }
                         if (ok) {
+                            switchStateTracker.recordNavigation()
                             requestCookieSummary(debounced = false)
                         }
                     }
@@ -958,7 +1021,9 @@ open class BrowserActivity : ComponentActivity() {
                         BitmapFactory.decodeByteArray(savedBytes, 0, savedBytes.size)?.asImageBitmap()
                     }.getOrNull() ?: return@runIo
                     mainHandler.post {
-                        faviconBitmaps[hostKey] = bmp
+                        if (!shuttingDown && !lifecycleController.isActivityStopped) {
+                            faviconBitmaps[hostKey] = bmp
+                        }
                     }
                 }
             }
@@ -969,7 +1034,7 @@ open class BrowserActivity : ComponentActivity() {
         if (pendingStartUrlLoaded) return
         pendingStartUrlLoaded = true
 
-        if (keepTabsOnClose) {
+        if (keepTabsOnClose || isWorkspaceResume) {
             val snapshot = dataStore.loadTabsSnapshot()
             if (snapshot.tabs.isNotEmpty()) {
                 restoreSavedTabsSnapshot(snapshot)
@@ -977,7 +1042,7 @@ open class BrowserActivity : ComponentActivity() {
                     createNewTab(url = launchOverrideUrl, isStartPage = false, switchToIt = true)
                 }
                 initialTabsReady = true
-                persistTabsNow()
+                persistTabsNow(forcePreserveTabs = true)
                 pendingNavigationUrl?.let { queued ->
                     pendingNavigationUrl = null
                     loadUrlInActiveTab(queued)
@@ -985,7 +1050,11 @@ open class BrowserActivity : ComponentActivity() {
                 return
             }
         } else {
-            runIo { dataStore.clearTabsSnapshot() }
+            runIo {
+                if (runCatching { dataStore.clearTabsSnapshot(); true }.getOrDefault(false)) {
+                    switchStateTracker.markTabsCleared()
+                }
+            }
         }
 
         val existingBootstrap = tabs.firstOrNull()
@@ -994,13 +1063,12 @@ open class BrowserActivity : ComponentActivity() {
         } else {
             createNewTab(url = initialStartUrl, isStartPage = false, switchToIt = true)
         }
+        // Keep extra startup URLs lazily closed until selected, avoiding upfront multi-tab process spikes.
         initialExtraUrls.forEach { extraUrl ->
-            createNewTab(url = extraUrl, isStartPage = false, switchToIt = false)
+            createLazyPlaceholderTab(extraUrl)
         }
         initialTabsReady = true
-        if (keepTabsOnClose) {
-            persistTabsNow()
-        }
+        persistTabsNow(forcePreserveTabs = true)
         pendingNavigationUrl?.let { queued ->
             pendingNavigationUrl = null
             loadUrlInActiveTab(queued)
@@ -1033,18 +1101,32 @@ open class BrowserActivity : ComponentActivity() {
         }
         val bootstrapTab = tabs.firstOrNull()?.takeIf { it.isStartPage && it.url.isBlank() }
         if (bootstrapTab != null) {
+            lifecycleController.onTabRemoved(bootstrapTab.id)
             tabs.clear()
         }
         val targetIdx = snapshot.activeIndex.coerceIn(0, snapshot.tabs.lastIndex)
+        val targetIsStart = snapshot.tabs[targetIdx].let { it.isStartPage || it.url.isBlank() }
+        if (bootstrapTab != null && targetIsStart) {
+            if (geckoViewRef?.session === bootstrapTab.session) {
+                runCatching { geckoViewRef?.releaseSession() }
+            }
+            detachSessionDelegates(bootstrapTab.session)
+            if (bootstrapTab.session.isOpen) {
+                runCatching { bootstrapTab.session.close() }
+            }
+        }
 
         snapshot.tabs.forEachIndexed { idx, record ->
-            val session = if (idx == targetIdx && bootstrapTab != null) {
+            val session = if (idx == targetIdx && bootstrapTab != null && !targetIsStart) {
                 bootstrapTab.session
             } else {
                 createConfiguredGeckoSession(runtime)
             }
             val tabId = record.id.ifBlank { UUID.randomUUID().toString() }
             attachSessionDelegates(session, tabId)
+            if (idx != targetIdx) {
+                lifecycleController.onTabCreatedInBackground(tabId)
+            }
             // Keep inactive restored tabs lazily closed; switchToTab() opens only the active tab.
             val isStart = record.isStartPage || record.url.isBlank()
             val restoredTitle = when {
@@ -1132,30 +1214,53 @@ open class BrowserActivity : ComponentActivity() {
     }
 
     private fun persistTabsAsync() {
-        if (!initialTabsReady) return
-        if (!keepTabsOnClose) {
-            ioExecutor.execute { dataStore.clearTabsSnapshot() }
-            return
-        }
+        if (!initialTabsReady || shuttingDown) return
         if (tabs.isEmpty()) return
         val (records, activeIdx) = captureSavedTabRecords()
+        if (switchStateTracker.shouldSkipSaveTabs(records, activeIdx)) return
         ioExecutor.execute {
-            dataStore.saveTabsSnapshot(records, activeIdx)
+            if (runCatching { dataStore.saveTabsSnapshot(records, activeIdx); true }.getOrDefault(false)) {
+                switchStateTracker.markTabsSaved(records, activeIdx)
+            }
         }
     }
 
-    private fun persistTabsNow() {
+    private fun persistTabsNow(forcePreserveTabs: Boolean = false) {
         if (!initialTabsReady) return
-        if (!keepTabsOnClose) {
-            runCatching { ioExecutor.submit { dataStore.clearTabsSnapshot() }.get(600, TimeUnit.MILLISECONDS) }
+        persistTabsRunnable?.let { mainHandler.removeCallbacks(it) }
+        persistTabsRunnable = null
+        if (!keepTabsOnClose && !forcePreserveTabs) {
+            if (switchStateTracker.shouldSkipClearTabs()) return
+            val cleared = runCatching {
+                ioExecutor.submit {
+                    dataStore.clearTabsSnapshot()
+                    switchStateTracker.markTabsCleared()
+                }.get(600, TimeUnit.MILLISECONDS)
+                true
+            }.getOrDefault(false)
+            if (!cleared) {
+                runCatching {
+                    dataStore.clearTabsSnapshot()
+                    switchStateTracker.markTabsCleared()
+                }
+            }
             return
         }
         if (tabs.isEmpty()) return
         val (records, activeIdx) = captureSavedTabRecords()
-        runCatching {
-            ioExecutor.submit { dataStore.saveTabsSnapshot(records, activeIdx) }.get(800, TimeUnit.MILLISECONDS)
-        }.onFailure {
-            dataStore.saveTabsSnapshot(records, activeIdx)
+        if (switchStateTracker.shouldSkipSaveTabs(records, activeIdx)) return
+        val saved = runCatching {
+            ioExecutor.submit {
+                dataStore.saveTabsSnapshot(records, activeIdx)
+                switchStateTracker.markTabsSaved(records, activeIdx)
+            }.get(800, TimeUnit.MILLISECONDS)
+            true
+        }.getOrDefault(false)
+        if (!saved) {
+            runCatching {
+                dataStore.saveTabsSnapshot(records, activeIdx)
+                switchStateTracker.markTabsSaved(records, activeIdx)
+            }
         }
     }
 
@@ -1186,6 +1291,163 @@ open class BrowserActivity : ComponentActivity() {
         }
     }
 
+    private fun isCurrentSessionForTab(tabId: String, session: GeckoSession): Boolean =
+        tabs.firstOrNull { it.id == tabId }?.session === session
+
+    private fun detachSessionDelegates(session: GeckoSession) {
+        runCatching {
+            session.navigationDelegate = null
+            session.progressDelegate = null
+            session.contentDelegate = null
+            session.historyDelegate = null
+            session.promptDelegate = null
+            session.scrollDelegate = null
+            session.permissionDelegate = null
+            session.mediaSessionDelegate = null
+        }
+    }
+
+    private fun buildTabSnapshots(): List<BrowserSessionLifecycleController.TabSnapshot> =
+        tabs.map { tab ->
+            BrowserSessionLifecycleController.TabSnapshot(
+                id = tab.id,
+                isOpen = tab.session.isOpen,
+                isStartPage = tab.isStartPage,
+                isPendingLazyRestore = tab.isPendingLazyRestore
+            )
+        }
+
+    private fun applySessionActiveAndPriority(
+        session: GeckoSession,
+        active: Boolean,
+        highPriority: Boolean
+    ) {
+        runCatching { session.setActive(active) }
+        runCatching {
+            session.setPriorityHint(
+                if (highPriority) GeckoSession.PRIORITY_HIGH else GeckoSession.PRIORITY_DEFAULT
+            )
+        }
+    }
+
+    private fun syncSessionActiveAndPriorityStates(pendingOpenTabId: String? = null) {
+        if (shuttingDown) return
+        val directives = lifecycleController.computeForegroundDirectives(
+            tabs = buildTabSnapshots(),
+            activeTabId = activeTab()?.id,
+            pendingOpenTabId = pendingOpenTabId
+        )
+        if (directives.isEmpty()) return
+        val tabsById = tabs.associateBy { it.id }
+        for (directive in directives) {
+            val tab = tabsById[directive.tabId] ?: continue
+            applySessionActiveAndPriority(
+                session = tab.session,
+                active = directive.active,
+                highPriority = directive.highPriority
+            )
+        }
+    }
+
+    private fun cancelBackgroundDeactivation() {
+        backgroundDeactivateRunnable?.let { mainHandler.removeCallbacks(it) }
+        backgroundDeactivateRunnable = null
+    }
+
+    private fun scheduleBackgroundDeactivation() {
+        cancelBackgroundDeactivation()
+        if (shuttingDown || !lifecycleController.isActivityStopped) return
+        val task = Runnable {
+            backgroundDeactivateRunnable = null
+            if (shuttingDown || !lifecycleController.isActivityStopped) return@Runnable
+            val directives = lifecycleController.computeBackgroundDeactivationDirectives(buildTabSnapshots())
+            val tabsById = tabs.associateBy { it.id }
+            for (directive in directives) {
+                val tab = tabsById[directive.tabId] ?: continue
+                applySessionActiveAndPriority(
+                    session = tab.session,
+                    active = directive.active,
+                    highPriority = directive.highPriority
+                )
+            }
+        }
+        backgroundDeactivateRunnable = task
+        mainHandler.postDelayed(task, lifecycleController.backgroundDeactivateGraceMs)
+    }
+
+    private fun onTabMediaPlaybackChanged(tabId: String, playing: Boolean) {
+        lifecycleController.setMediaPlaying(tabId, playing)
+        if (!playing && lifecycleController.isActivityStopped && !shuttingDown && backgroundDeactivateRunnable == null) {
+            scheduleBackgroundDeactivation()
+        }
+    }
+
+    private fun hibernateTabById(tabId: String): Boolean {
+        val runtime = geckoRuntime ?: return false
+        val idx = tabs.indexOfFirst { it.id == tabId }
+        if (idx < 0 || idx == activeTabIndex) return false
+        val tab = tabs[idx]
+        val oldSession = tab.session
+        if (!oldSession.isOpen) return false
+        if (geckoViewRef?.session === oldSession) return false
+        if (lifecycleController.isMediaPlaying(tabId)) return false
+
+        if (pendingExternalAppPrompt?.session === oldSession) {
+            pendingExternalAppPrompt = null
+        }
+        pendingLoginSelectPrompt?.takeIf { it.tabId == tab.id }?.let { prev ->
+            prev.result.complete(prev.request.dismiss())
+            pendingLoginSelectPrompt = null
+        }
+        val freshSession = createConfiguredGeckoSession(runtime)
+        attachSessionDelegates(freshSession, tab.id)
+        val shouldLazyRestore = !tab.isStartPage && tab.url.isNotBlank()
+        tabs[idx] = tab.copy(
+            session = freshSession,
+            canGoBack = false,
+            canGoForward = false,
+            isLoading = false,
+            progress = 0,
+            isPendingLazyRestore = shouldLazyRestore
+        )
+        detachSessionDelegates(oldSession)
+        runCatching { oldSession.close() }
+        lifecycleController.onTabHibernated(tab.id)
+        return true
+    }
+
+    private fun enforceLiveSessionCap(
+        pendingOpenTabIds: Set<String> = emptySet(),
+        protectedTabIds: Set<String> = emptySet(),
+        maxLiveOverride: Int? = null
+    ) {
+        if (shuttingDown) return
+        val victims = lifecycleController.selectTabsToHibernate(
+            tabs = buildTabSnapshots(),
+            activeTabId = activeTab()?.id,
+            pendingOpenTabIds = pendingOpenTabIds,
+            protectedTabIds = protectedTabIds,
+            maxLiveOverride = maxLiveOverride
+        )
+        var evictedAny = false
+        for (victimId in victims) {
+            if (hibernateTabById(victimId)) {
+                evictedAny = true
+            }
+        }
+        if (evictedAny) {
+            schedulePersistTabs()
+        }
+    }
+
+    private fun clearInMemoryFavicons() {
+        if (faviconBitmaps.isNotEmpty() || requestedFaviconHosts.isNotEmpty()) {
+            faviconBitmaps.clear()
+            requestedFaviconHosts.clear()
+            faviconsTrimmed = true
+        }
+    }
+
     private fun attachSessionDelegates(session: GeckoSession, tabId: String) {
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(
@@ -1194,17 +1456,21 @@ open class BrowserActivity : ComponentActivity() {
                 perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean
             ) {
+                if (!isCurrentSessionForTab(tabId, s)) return
                 if (!newUrl.isNullOrBlank() && newUrl != "about:blank") {
+                    switchStateTracker.recordNavigation()
                     updateTab(tabId) { it.copy(url = newUrl, isStartPage = false, isPendingLazyRestore = false) }
                     schedulePersistTabs()
                 }
             }
 
             override fun onCanGoBack(s: GeckoSession, canGoBack: Boolean) {
+                if (!isCurrentSessionForTab(tabId, s)) return
                 updateTab(tabId) { it.copy(canGoBack = canGoBack) }
             }
 
             override fun onCanGoForward(s: GeckoSession, canGoForward: Boolean) {
+                if (!isCurrentSessionForTab(tabId, s)) return
                 updateTab(tabId) { it.copy(canGoForward = canGoForward) }
             }
 
@@ -1212,6 +1478,9 @@ open class BrowserActivity : ComponentActivity() {
                 s: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest
             ): GeckoResult<AllowOrDeny> {
+                if (!isCurrentSessionForTab(tabId, s)) {
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
                 val parsed = ExternalAppUriParser.parseExternalLaunch(request.uri)
                     ?: return GeckoResult.fromValue(AllowOrDeny.ALLOW)
                 mainHandler.post {
@@ -1226,7 +1495,10 @@ open class BrowserActivity : ComponentActivity() {
             }
 
             override fun onNewSession(s: GeckoSession, uri: String): GeckoResult<GeckoSession> {
-                val child = createChildSession(uri)
+                if (!isCurrentSessionForTab(tabId, s)) {
+                    return GeckoResult.fromValue(null)
+                }
+                val child = createChildSession(uri, parentTabId = tabId)
                 return GeckoResult.fromValue(child)
             }
 
@@ -1235,6 +1507,7 @@ open class BrowserActivity : ComponentActivity() {
                 uri: String?,
                 error: WebRequestError
             ): GeckoResult<String>? {
+                if (!isCurrentSessionForTab(tabId, s)) return null
                 val safeUri = (uri ?: "").replace("<", "&lt;").replace(">", "&gt;")
                 val html = """
                     <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1248,7 +1521,7 @@ open class BrowserActivity : ComponentActivity() {
                     <h2>连接已拦截（断网熔断保护）</h2>
                     <p class="url">$safeUri</p>
                     <p class="code">错误码 ${error.code} · 类别 ${error.category}</p>
-                    <p class="tip">当前代理节点异常，系统已阻断直连以防真实 IP 泄漏。可点击底部「换 IP」切换新节点或刷新重试。</p>
+                    <p class="tip">当前代理节点异常，系统已阻断直连以防真实 IP 泄漏。可刷新重试，或关闭容器后在首页切换 IP / 点击底部容器键切换其他容器。</p>
                     </div></body></html>
                 """.trimIndent()
                 val encoded = android.util.Base64.encodeToString(html.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
@@ -1258,11 +1531,15 @@ open class BrowserActivity : ComponentActivity() {
 
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onProgressChange(s: GeckoSession, progress: Int) {
+                if (!isCurrentSessionForTab(tabId, s)) return
                 updateTab(tabId) { it.copy(progress = progress, isLoading = progress in 1..99) }
             }
 
             override fun onPageStart(s: GeckoSession, pageUrl: String) {
+                if (!isCurrentSessionForTab(tabId, s)) return
                 if (pageUrl != "about:blank" && ExternalAppUriParser.isBrowserInternalUri(pageUrl)) {
+                    val wasStartPage = tabs.firstOrNull { it.id == tabId }?.isStartPage == true
+                    switchStateTracker.recordNavigation()
                     isBottomBarCollapsed = false
                     lastScrollY = 0
                     dismissedLoginSelectKeys.removeAll { it.startsWith("$tabId|") }
@@ -1287,14 +1564,20 @@ open class BrowserActivity : ComponentActivity() {
                             progress = 12
                         )
                     }
+                    if (wasStartPage && activeTab()?.id == tabId) {
+                        geckoViewRef?.setSession(s)
+                        syncSessionActiveAndPriorityStates()
+                    }
                     schedulePersistTabs()
                 }
             }
 
             override fun onPageStop(s: GeckoSession, success: Boolean) {
+                if (!isCurrentSessionForTab(tabId, s)) return
                 updateTab(tabId) { it.copy(isLoading = false, progress = 100) }
                 schedulePersistTabs()
                 if (success) {
+                    switchStateTracker.recordNavigation()
                     requestCookieSummary(debounced = true)
                     tabs.firstOrNull { it.id == tabId }
                         ?.takeIf { !it.isStartPage && it.url.isNotBlank() }
@@ -1303,6 +1586,7 @@ open class BrowserActivity : ComponentActivity() {
             }
 
             override fun onSessionStateChange(s: GeckoSession, sessionState: GeckoSession.SessionState) {
+                if (!isCurrentSessionForTab(tabId, s)) return
                 val currentUri = extractSessionStateCurrentUri(sessionState)
                 if (!ProfileBrowserDataStore.isValidSessionStateUri(currentUri)) {
                     return
@@ -1320,6 +1604,7 @@ open class BrowserActivity : ComponentActivity() {
 
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(s: GeckoSession, title: String?) {
+                if (!isCurrentSessionForTab(tabId, s)) return
                 if (!title.isNullOrBlank()) {
                     updateTab(tabId) { it.copy(title = title) }
                     val tabUrl = tabs.firstOrNull { it.id == tabId }?.url.orEmpty()
@@ -1338,7 +1623,7 @@ open class BrowserActivity : ComponentActivity() {
                 lastUri: String?,
                 flags: Int
             ): GeckoResult<Boolean> {
-                if (!saveHistoryEnabled) {
+                if (!isCurrentSessionForTab(tabId, s) || !saveHistoryEnabled) {
                     return GeckoResult.fromValue(false)
                 }
                 val isTopLevel = (flags and GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL) != 0
@@ -1359,7 +1644,7 @@ open class BrowserActivity : ComponentActivity() {
             }
 
             override fun getVisited(s: GeckoSession, urls: Array<out String>): GeckoResult<BooleanArray> {
-                if (!saveHistoryEnabled) {
+                if (!isCurrentSessionForTab(tabId, s) || !saveHistoryEnabled) {
                     return GeckoResult.fromValue(BooleanArray(urls.size) { false })
                 }
                 val visited = BooleanArray(urls.size) { idx ->
@@ -1375,7 +1660,7 @@ open class BrowserActivity : ComponentActivity() {
                 request: GeckoSession.PromptDelegate.AutocompleteRequest<Autocomplete.LoginSaveOption>
             ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
                 val firstOption = request.options.firstOrNull()
-                if (forbidSavePassword || firstOption == null) {
+                if (!isCurrentSessionForTab(tabId, s) || forbidSavePassword || firstOption == null) {
                     return GeckoResult.fromValue(request.dismiss())
                 }
                 val res = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
@@ -1396,7 +1681,7 @@ open class BrowserActivity : ComponentActivity() {
                 s: GeckoSession,
                 request: GeckoSession.PromptDelegate.AutocompleteRequest<Autocomplete.LoginSelectOption>
             ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
-                if (forbidSavePassword || request.options.isEmpty()) {
+                if (!isCurrentSessionForTab(tabId, s) || forbidSavePassword || request.options.isEmpty()) {
                     return GeckoResult.fromValue(request.dismiss())
                 }
                 val originHost = ProfileBrowserDataStore.extractHost(
@@ -1425,7 +1710,7 @@ open class BrowserActivity : ComponentActivity() {
         session.scrollDelegate = object : GeckoSession.ScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
                 val cur = activeTab()
-                if (cur?.id != tabId || cur.isStartPage) return
+                if (cur?.id != tabId || cur.session !== session || cur.isStartPage) return
                 val delta = scrollY - lastScrollY
                 if (scrollY > 120 && delta > 32) {
                     isBottomBarCollapsed = true
@@ -1436,11 +1721,36 @@ open class BrowserActivity : ComponentActivity() {
             }
         }
 
+        session.mediaSessionDelegate = object : MediaSession.Delegate {
+            override fun onPlay(s: GeckoSession, mediaSession: MediaSession) {
+                if (!isCurrentSessionForTab(tabId, s)) return
+                onTabMediaPlaybackChanged(tabId, playing = true)
+            }
+
+            override fun onPause(s: GeckoSession, mediaSession: MediaSession) {
+                if (!isCurrentSessionForTab(tabId, s)) return
+                onTabMediaPlaybackChanged(tabId, playing = false)
+            }
+
+            override fun onStop(s: GeckoSession, mediaSession: MediaSession) {
+                if (!isCurrentSessionForTab(tabId, s)) return
+                onTabMediaPlaybackChanged(tabId, playing = false)
+            }
+
+            override fun onDeactivated(s: GeckoSession, mediaSession: MediaSession) {
+                if (!isCurrentSessionForTab(tabId, s)) return
+                onTabMediaPlaybackChanged(tabId, playing = false)
+            }
+        }
+
         session.permissionDelegate = object : GeckoSession.PermissionDelegate {
             override fun onContentPermissionRequest(
                 session: GeckoSession,
                 perm: GeckoSession.PermissionDelegate.ContentPermission
             ): GeckoResult<Int> {
+                if (!isCurrentSessionForTab(tabId, session)) {
+                    return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+                }
                 val fp = currentPayload?.fingerprint
                 return when (perm.permission) {
                     GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> {
@@ -1477,12 +1787,41 @@ open class BrowserActivity : ComponentActivity() {
         }
     }
 
-    private fun createNewTab(url: String?, isStartPage: Boolean = false, switchToIt: Boolean = true) {
+    private fun createLazyPlaceholderTab(rawUrl: String) {
+        val runtime = geckoRuntime ?: return
+        if (rawUrl.isBlank()) return
+        val normalized = normalizeUrl(rawUrl)
+        val session = createConfiguredGeckoSession(runtime)
+        val tabId = UUID.randomUUID().toString()
+        attachSessionDelegates(session, tabId)
+        lifecycleController.onTabCreatedInBackground(tabId)
+        tabs.add(
+            BrowserTabItem(
+                id = tabId,
+                session = session,
+                title = extractDisplayHost(normalized),
+                url = normalized,
+                isStartPage = false,
+                sessionStateJson = "",
+                isPendingLazyRestore = true
+            )
+        )
+    }
+
+    private fun createNewTab(
+        url: String?,
+        isStartPage: Boolean = false,
+        switchToIt: Boolean = true,
+        forceOpenStartPageSession: Boolean = false
+    ) {
         val runtime = geckoRuntime ?: return
         val session = createConfiguredGeckoSession(runtime)
         val tabId = UUID.randomUUID().toString()
         attachSessionDelegates(session, tabId)
-        session.open(runtime)
+        val shouldOpenNow = !isStartPage || forceOpenStartPageSession
+        if (shouldOpenNow) {
+            session.open(runtime)
+        }
 
         val normalized = if (isStartPage || url.isNullOrBlank()) "" else normalizeUrl(url)
         val tab = BrowserTabItem(
@@ -1496,7 +1835,23 @@ open class BrowserActivity : ComponentActivity() {
         if (switchToIt) {
             activeTabIndex = tabs.lastIndex
             isBottomBarCollapsed = false
-            geckoViewRef?.setSession(session)
+            lastScrollY = 0
+            lifecycleController.onTabActivated(tabId)
+            if (isStartPage) {
+                runCatching { geckoViewRef?.releaseSession() }
+            } else {
+                geckoViewRef?.setSession(session)
+            }
+            syncSessionActiveAndPriorityStates()
+            if (shouldOpenNow) {
+                enforceLiveSessionCap()
+            }
+        } else {
+            lifecycleController.onTabCreatedInBackground(tabId)
+            if (shouldOpenNow) {
+                applySessionActiveAndPriority(session, active = false, highPriority = false)
+                enforceLiveSessionCap(protectedTabIds = setOf(tabId))
+            }
         }
         if (!isStartPage && normalized.isNotBlank()) {
             session.loadUri(normalized)
@@ -1504,7 +1859,7 @@ open class BrowserActivity : ComponentActivity() {
         schedulePersistTabs()
     }
 
-    private fun createChildSession(uri: String): GeckoSession {
+    private fun createChildSession(uri: String, parentTabId: String): GeckoSession {
         val runtime = geckoRuntime!!
         val child = createConfiguredGeckoSession(runtime)
         val tabId = UUID.randomUUID().toString()
@@ -1512,7 +1867,14 @@ open class BrowserActivity : ComponentActivity() {
         tabs.add(BrowserTabItem(id = tabId, session = child, title = "新窗口", url = uri, isStartPage = false))
         activeTabIndex = tabs.lastIndex
         isBottomBarCollapsed = false
+        lastScrollY = 0
+        lifecycleController.onTabActivated(tabId)
         geckoViewRef?.setSession(child)
+        syncSessionActiveAndPriorityStates(pendingOpenTabId = tabId)
+        enforceLiveSessionCap(
+            pendingOpenTabIds = setOf(tabId),
+            protectedTabIds = setOf(tabId, parentTabId)
+        )
         schedulePersistTabs()
         return child
     }
@@ -1522,6 +1884,7 @@ open class BrowserActivity : ComponentActivity() {
         if (!ensureSessionOpen(cur.session)) return
         val target = normalizeUrl(rawInput)
         isBottomBarCollapsed = false
+        lastScrollY = 0
         dismissedLoginSelectKeys.removeAll { it.startsWith("${cur.id}|") }
         pendingLoginSelectPrompt?.takeIf { it.tabId == cur.id }?.let { prev ->
             prev.result.complete(prev.request.dismiss())
@@ -1537,7 +1900,12 @@ open class BrowserActivity : ComponentActivity() {
                 progress = 10
             )
         }
+        lifecycleController.onTabActivated(cur.id)
+        geckoViewRef?.setSession(cur.session)
+        syncSessionActiveAndPriorityStates()
+        enforceLiveSessionCap()
         cur.session.loadUri(target)
+        switchStateTracker.recordNavigation()
         schedulePersistTabs()
     }
 
@@ -1587,7 +1955,9 @@ open class BrowserActivity : ComponentActivity() {
             }
             if (decoded.isNotEmpty()) {
                 mainHandler.post {
-                    decoded.forEach { (k, bmp) -> faviconBitmaps[k] = bmp }
+                    if (!shuttingDown && !lifecycleController.isActivityStopped) {
+                        decoded.forEach { (k, bmp) -> faviconBitmaps[k] = bmp }
+                    }
                 }
             }
         }
@@ -1600,7 +1970,7 @@ open class BrowserActivity : ComponentActivity() {
     }
 
     private fun requestFaviconIfNeeded(rawUrl: String) {
-        if (shuttingDown || !extensionApplied) return
+        if (shuttingDown || !extensionApplied || lifecycleController.isActivityStopped) return
         if (QuickAccessEngine.matchBuiltInBrand(rawUrl) != null) return
         val normalized = ProfileBrowserDataStore.normalizeBookmarkUrl(rawUrl)
         if (normalized.isBlank()) return
@@ -1615,7 +1985,11 @@ open class BrowserActivity : ComponentActivity() {
                     BitmapFactory.decodeByteArray(cachedBytes, 0, cachedBytes.size)?.asImageBitmap()
                 }.getOrNull()
                 if (bmp != null) {
-                    mainHandler.post { faviconBitmaps[hostKey] = bmp }
+                    mainHandler.post {
+                        if (!shuttingDown && !lifecycleController.isActivityStopped) {
+                            faviconBitmaps[hostKey] = bmp
+                        }
+                    }
                     return@runIo
                 }
             }
@@ -1696,9 +2070,17 @@ open class BrowserActivity : ComponentActivity() {
             isBottomBarCollapsed = false
             lastScrollY = 0
             val targetTab = tabs[index]
-            ensureSessionOpen(targetTab.session)
-            geckoViewRef?.setSession(targetTab.session)
-            restoreTabIfPending(index)
+            lifecycleController.onTabActivated(targetTab.id)
+            if (targetTab.isStartPage) {
+                runCatching { geckoViewRef?.releaseSession() }
+                syncSessionActiveAndPriorityStates()
+            } else {
+                ensureSessionOpen(targetTab.session)
+                geckoViewRef?.setSession(targetTab.session)
+                syncSessionActiveAndPriorityStates()
+                restoreTabIfPending(index)
+                enforceLiveSessionCap()
+            }
             schedulePersistTabs()
         }
     }
@@ -1706,6 +2088,18 @@ open class BrowserActivity : ComponentActivity() {
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
         val removed = tabs.removeAt(index)
+        lifecycleController.onTabRemoved(removed.id)
+        if (pendingExternalAppPrompt?.session === removed.session) {
+            pendingExternalAppPrompt = null
+        }
+        pendingLoginSelectPrompt?.takeIf { it.tabId == removed.id }?.let { prev ->
+            prev.result.complete(prev.request.dismiss())
+            pendingLoginSelectPrompt = null
+        }
+        if (geckoViewRef?.session === removed.session) {
+            runCatching { geckoViewRef?.releaseSession() }
+        }
+        detachSessionDelegates(removed.session)
         if (removed.session.isOpen) {
             runCatching { removed.session.close() }
         }
@@ -1715,7 +2109,7 @@ open class BrowserActivity : ComponentActivity() {
             val nextIdx = index.coerceAtMost(tabs.lastIndex)
             switchToTab(nextIdx)
         }
-        persistTabsNow()
+        persistTabsNow(forcePreserveTabs = true)
     }
 
     private suspend fun fetchControlStatus(): ControlStatusResponse? = withContext(Dispatchers.IO) {
@@ -1733,48 +2127,91 @@ open class BrowserActivity : ComponentActivity() {
         }.getOrNull()
     }
 
-    private suspend fun triggerDynamicIpRotate(reloadPage: Boolean) {
-        if (controlPort <= 0 || isRotatingIp) return
-        isRotatingIp = true
-        val resp = withContext(Dispatchers.IO) {
-            runCatching {
-                val encId = URLEncoder.encode(profileId, "UTF-8")
-                val req = Request.Builder()
-                    .url("http://127.0.0.1:$controlPort/rotate?profileId=$encId")
-                    .header("X-PB-Token", controlToken)
-                    .post("".toRequestBody("application/json".toMediaType()))
-                    .build()
-                controlHttp.newCall(req).execute().use { r ->
-                    json.decodeFromString<ControlStatusResponse>(r.body?.string().orEmpty())
-                }
-            }.getOrNull()
-        }
-        isRotatingIp = false
+    private suspend fun fetchContainerList(): ContainerListResponse? = withContext(Dispatchers.IO) {
+        if (controlPort <= 0) return@withContext null
+        runCatching {
+            val encId = URLEncoder.encode(profileId, "UTF-8")
+            val req = Request.Builder()
+                .url("http://127.0.0.1:$controlPort/containers?currentProfileId=$encId")
+                .header("X-PB-Token", controlToken)
+                .get()
+                .build()
+            controlHttp.newCall(req).execute().use { resp ->
+                json.decodeFromString<ContainerListResponse>(resp.body?.string().orEmpty())
+            }
+        }.getOrNull()
+    }
 
-        if (resp != null) {
-            liveStatus = resp
-            if (!resp.updatedPayloadJson.isNullOrBlank()) {
-                runCatching {
-                    currentPayload = json.decodeFromString<RuntimePayloadForExtension>(resp.updatedPayloadJson)
-                    pushConfigToExtension()
-                }
+    private suspend fun postWorkspaceClose(targetProfileId: String): ControlActionResponse? = withContext(Dispatchers.IO) {
+        if (controlPort <= 0 || targetProfileId.isBlank()) return@withContext null
+        runCatching {
+            val encId = URLEncoder.encode(targetProfileId, "UTF-8")
+            val req = Request.Builder()
+                .url("http://127.0.0.1:$controlPort/workspace_close?profileId=$encId")
+                .header("X-PB-Token", controlToken)
+                .post("".toRequestBody("application/json".toMediaType()))
+                .build()
+            controlHttp.newCall(req).execute().use { resp ->
+                json.decodeFromString<ControlActionResponse>(resp.body?.string().orEmpty())
             }
-            if (resp.ok) {
-                Toast.makeText(
-                    this,
-                    "已切换 IP · ${resp.exitIp} (${resp.countryCode})",
-                    Toast.LENGTH_SHORT
-                ).show()
-                if (reloadPage && activeTab()?.isStartPage == false) {
-                    activeTab()?.session?.reload()
-                }
-            } else {
-                Toast.makeText(
-                    this,
-                    "换IP失败: ${resp.lastError ?: "请检查动态代理配置"}",
-                    Toast.LENGTH_LONG
-                ).show()
+        }.getOrNull()
+    }
+
+    private fun startPreSwitchCookieExport() {
+        val port = nativeExtPort ?: return
+        if (!canSafelySyncCookiesToMainProcess()) return
+        val reqId = "preswitch-${UUID.randomUUID()}"
+        if (!switchStateTracker.tryBeginPreSwitchCookieExport(reqId)) return
+        switchCookieExportTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        val timeout = Runnable {
+            completeInFlightSwitchCookieExport(reqId, savedToMain = false)
+        }
+        switchCookieExportTimeoutRunnable = timeout
+        mainHandler.postDelayed(timeout, 2_500L)
+
+        runCatching {
+            port.postMessage(JSONObject().apply {
+                put("type", "EXPORT_COOKIES")
+                put("requestId", reqId)
+                put("silent", true)
+            })
+        }.onFailure {
+            completeInFlightSwitchCookieExport(reqId, savedToMain = false)
+        }
+    }
+
+    private fun completeInFlightSwitchCookieExport(reqId: String, savedToMain: Boolean) {
+        if (!switchStateTracker.completePreSwitchCookieExport(reqId, savedToMain)) return
+        switchCookieExportTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        switchCookieExportTimeoutRunnable = null
+        val joinCb = pendingSwitchCookieJoinCallback
+        pendingSwitchCookieJoinCallback = null
+        switchCookieJoinTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        switchCookieJoinTimeoutRunnable = null
+        joinCb?.invoke(savedToMain)
+    }
+
+    private fun launchContainerSwitch(targetProfileId: String) {
+        if (shuttingDown || isFinishing || targetProfileId.isBlank() || targetProfileId == profileId) return
+        if (initialTabsReady) {
+            flushActiveSessionStates()
+            persistTabsNow(forcePreserveTabs = true)
+        }
+        // Start cookie export BEFORE launching ContainerSwitchActivity so it overlaps in parallel with Phase 1
+        startPreSwitchCookieExport()
+        val switchIntent = Intent(this, ContainerSwitchActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(ContainerSwitchActivity.EXTRA_TARGET_PROFILE_ID, targetProfileId)
+            putExtra(ContainerSwitchActivity.EXTRA_FROM_BROWSER, true)
+        }
+        runCatching {
+            startActivity(switchIntent)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
             }
+        }.onFailure { err ->
+            Toast.makeText(this, "无法启动容器切换：${err.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1897,6 +2334,7 @@ open class BrowserActivity : ComponentActivity() {
     }
 
     private fun flushActiveSessionStates() {
+        switchStateTracker.recordSessionFlush()
         tabs.forEach { tab ->
             if (!tab.isStartPage && !tab.isPendingLazyRestore && tab.session.isOpen) {
                 runCatching { tab.session.flushSessionState() }
@@ -1904,42 +2342,79 @@ open class BrowserActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        cancelBackgroundDeactivation()
+        lifecycleController.onActivityStarted()
+        if (!shuttingDown) {
+            syncSessionActiveAndPriorityStates()
+            if (faviconsTrimmed) {
+                faviconsTrimmed = false
+                preloadCachedFaviconsAsync()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!shuttingDown) {
+            // Returning from a cancelled/blocked switch invalidates prior pre-switch flush/cookie marks
+            switchStateTracker.onActivityResumed()
+            resumeTick += 1
+        }
+    }
+
     override fun onPause() {
         super.onPause()
-        if (!shuttingDown && keepTabsOnClose && initialTabsReady) {
-            flushActiveSessionStates()
-            persistTabsNow()
+        if (!shuttingDown && initialTabsReady) {
+            if (!switchStateTracker.isSessionRecentlyFlushedForPause()) {
+                flushActiveSessionStates()
+            }
+            persistTabsNow(forcePreserveTabs = true)
         }
     }
 
     override fun onStop() {
         super.onStop()
+        lifecycleController.onActivityStopped()
         if (!shuttingDown) {
-            if (keepTabsOnClose && initialTabsReady) {
-                persistTabsNow()
+            scheduleBackgroundDeactivation()
+            if (initialTabsReady) {
+                persistTabsNow(forcePreserveTabs = true)
             }
-            if (canSafelySyncCookiesToMainProcess()) {
+            if (canSafelySyncCookiesToMainProcess() &&
+                !switchStateTracker.inFlightSwitchCookieExport &&
+                !switchStateTracker.hasFreshPreSwitchCookieExport()
+            ) {
                 // Background safety-net cookie sync in case Android LMK terminates :browser0 while backgrounded
                 sendExportCookies(silent = true)
             }
         }
     }
 
-    private fun notifySlotClosedSync() {
-        if (controlPort <= 0) return
-        val t = Thread {
-            runCatching {
-                val encId = URLEncoder.encode(profileId, "UTF-8")
-                val req = Request.Builder()
-                    .url("http://127.0.0.1:$controlPort/slot_closed?profileId=$encId&slot=$slotIndex")
-                    .header("X-PB-Token", controlToken)
-                    .post("".toRequestBody("application/json".toMediaType()))
-                    .build()
-                controlHttp.newCall(req).execute().close()
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (shuttingDown) return
+        when (lifecycleController.decideTrimMemoryAction(level)) {
+            BrowserSessionLifecycleController.TrimMemoryAction.NONE -> Unit
+            BrowserSessionLifecycleController.TrimMemoryAction.CLEAR_FAVICONS_ONLY -> {
+                clearInMemoryFavicons()
+            }
+            BrowserSessionLifecycleController.TrimMemoryAction.CLEAR_FAVICONS_AND_HIBERNATE_BACKGROUND -> {
+                clearInMemoryFavicons()
+                enforceLiveSessionCap(maxLiveOverride = 0)
             }
         }
-        t.start()
-        runCatching { t.join(1200) }
+    }
+
+    private fun notifySlotClosedSync() {
+        slotCloseNotifier.notifyOnceOffMainThreadSync(
+            controlPort = controlPort,
+            controlToken = controlToken,
+            profileId = profileId,
+            slotIndex = slotIndex,
+            launchSeq = launchSeq
+        )
     }
 
     private fun launchExternalAppIntent(parsed: ExternalAppLaunchRequest) {
@@ -2001,38 +2476,33 @@ open class BrowserActivity : ComponentActivity() {
         pendingLoginSelectPrompt = null
     }
 
-    private fun shutdownProfileProcess() {
+    private fun shutdownProfileProcess(forcePreserveTabs: Boolean = false) {
         if (shuttingDown) return
         shuttingDown = true
         isShuttingDownOverlay = true
         dismissAllPendingPrompts()
         cancelExtensionBootTimers()
         cancelStartupCookieImportFallback()
+        cancelBackgroundDeactivation()
         cookieSummaryRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
         cookieSummaryRefreshRunnable = null
         persistTabsRunnable?.let { mainHandler.removeCallbacks(it) }
         persistTabsRunnable = null
         runCatching { unregisterReceiver(closeSlotReceiver) }
 
-        // Step 1: Flush GeckoSession back/forward & form states + persist tabs snapshot
+        val shouldKeepTabs = keepTabsOnClose || forcePreserveTabs
+        val recentlyFlushed = switchStateTracker.isSessionRecentlyFlushedForShutdown()
+
+        // Step 1: Flush GeckoSession back/forward & form states + persist tabs snapshot (deduplicated)
         if (initialTabsReady) {
-            if (keepTabsOnClose) {
+            if (shouldKeepTabs && !recentlyFlushed) {
                 flushActiveSessionStates()
             }
-            persistTabsNow()
+            persistTabsNow(forcePreserveTabs = forcePreserveTabs)
         }
 
-        // Step 2: Allow ~200ms for final onSessionStateChange callbacks, then export updated cookies
-        // back to main SQLite DB before initiating clean GeckoRuntime shutdown.
-        mainHandler.postDelayed({
-            if (keepTabsOnClose && initialTabsReady) {
-                persistTabsNow()
-            }
-            if (!canSafelySyncCookiesToMainProcess()) {
-                beginGeckoRuntimeShutdown(fallbackTimeoutMs = 3000L)
-                return@postDelayed
-            }
-            exportCookiesForShutdown(timeoutMs = 1200L) { exportedCookiesJson ->
+        fun runShutdownCookieExportAndClose(timeoutMs: Long) {
+            exportCookiesForShutdown(timeoutMs = timeoutMs) { exportedCookiesJson ->
                 if (!exportedCookiesJson.isNullOrBlank()) {
                     val scheduled = runCatching {
                         ioExecutor.execute {
@@ -2051,10 +2521,81 @@ open class BrowserActivity : ComponentActivity() {
                     beginGeckoRuntimeShutdown(fallbackTimeoutMs = 3000L)
                 }
             }
-        }, 200L)
+        }
+
+        // Step 2: Skip settle delay (0ms) when launchContainerSwitch()/onPause() already flushed
+        // right before switch; otherwise settle briefly (50ms) for final onSessionStateChange.
+        // If pre-switch cookie export already persisted to SQLite within 5s (with no new navigation),
+        // proceed at 0ms wait; if still in-flight, join cleanly capped at 800ms (with bounded retry on failure).
+        val settleDelayMs = if (!shouldKeepTabs || !initialTabsReady || recentlyFlushed) 0L else 50L
+        val proceedShutdown = Runnable {
+            proceedShutdownRunnable = null
+            if (geckoShutdownStarted.get()) return@Runnable
+            if (shouldKeepTabs && initialTabsReady) {
+                persistTabsNow(forcePreserveTabs = forcePreserveTabs)
+            }
+            if (!canSafelySyncCookiesToMainProcess()) {
+                beginGeckoRuntimeShutdown(fallbackTimeoutMs = 3000L)
+                return@Runnable
+            }
+            when (switchStateTracker.decideShutdownCookieAction()) {
+                BrowserSwitchStateTracker.ShutdownCookieAction.SKIP_FRESH -> {
+                    beginGeckoRuntimeShutdown(fallbackTimeoutMs = 3000L)
+                }
+                BrowserSwitchStateTracker.ShutdownCookieAction.JOIN_IN_FLIGHT -> {
+                    var resumed = false
+                    val finishJoin: (savedToMain: Boolean, timedOut: Boolean) -> Unit = { savedToMain, timedOut ->
+                        if (!resumed) {
+                            resumed = true
+                            pendingSwitchCookieJoinCallback = null
+                            switchCookieJoinTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+                            switchCookieJoinTimeoutRunnable = null
+                            if (savedToMain || timedOut || !canSafelySyncCookiesToMainProcess()) {
+                                beginGeckoRuntimeShutdown(fallbackTimeoutMs = 3000L)
+                            } else {
+                                // Pre-switch export failed early before 800ms cap: run one bounded fallback retry
+                                runShutdownCookieExportAndClose(timeoutMs = 800L)
+                            }
+                        }
+                    }
+                    pendingSwitchCookieJoinCallback = { savedToMain -> finishJoin(savedToMain, false) }
+                    val joinTimeout = Runnable {
+                        switchStateTracker.abortInFlightPreSwitchCookieExport()
+                        switchCookieExportTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+                        switchCookieExportTimeoutRunnable = null
+                        finishJoin(false, true)
+                    }
+                    switchCookieJoinTimeoutRunnable = joinTimeout
+                    mainHandler.postDelayed(joinTimeout, 800L)
+                }
+                BrowserSwitchStateTracker.ShutdownCookieAction.EXPORT_NOW -> {
+                    runShutdownCookieExportAndClose(timeoutMs = 1200L)
+                }
+            }
+        }
+        if (settleDelayMs <= 0L) {
+            proceedShutdown.run()
+        } else {
+            proceedShutdownRunnable = proceedShutdown
+            mainHandler.postDelayed(proceedShutdown, settleDelayMs)
+        }
     }
 
     private fun beginGeckoRuntimeShutdown(fallbackTimeoutMs: Long) {
+        if (!geckoShutdownStarted.compareAndSet(false, true)) return
+        proceedShutdownRunnable?.let { mainHandler.removeCallbacks(it) }
+        proceedShutdownRunnable = null
+        exitCookieSyncTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        exitCookieSyncTimeoutRunnable = null
+        pendingExitCookieSyncCallback = null
+        pendingExitCookieSyncRequestId = null
+        switchCookieExportTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        switchCookieExportTimeoutRunnable = null
+        switchCookieJoinTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        switchCookieJoinTimeoutRunnable = null
+        pendingSwitchCookieJoinCallback = null
+
+        runCatching { geckoViewRef?.releaseSession() }
         tabs.forEach {
             if (it.session.isOpen) {
                 runCatching { it.session.close() }
@@ -2066,6 +2607,15 @@ open class BrowserActivity : ComponentActivity() {
             finalizeProcessExitAfterGeckoShutdown()
             return
         }
+        // Arm a JVM shutdown-hook safety net right before Gecko shutdown begins so that even if
+        // Gecko/ART terminates via System.exit(0) after XPCOM flush, POST /slot_closed still fires once.
+        slotCloseNotifier.armShutdownHook(
+            controlPort = controlPort,
+            controlToken = controlToken,
+            profileId = profileId,
+            slotIndex = slotIndex,
+            launchSeq = launchSeq
+        )
         // Schedule generous fallback timeout while waiting for GeckoRuntime.Delegate.onShutdown()
         // (which fires as soon as Gecko finishes flushing cookies.sqlite / LocalStorage / IndexedDB).
         shutdownFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -2084,8 +2634,17 @@ open class BrowserActivity : ComponentActivity() {
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { ioExecutor.submit {}.get(600, TimeUnit.MILLISECONDS) }
         runCatching { ioExecutor.shutdown() }
+        // Notify main process BEFORE finishAndRemoveTask() so BrowserSlotManager commits CLOSED
+        // before MainActivity.onResume() runs reconcileProcessState() and renders the list.
+        // Keep the JVM shutdown hook armed until notifySlotClosedSync() finishes (AtomicBoolean
+        // guarantees at-most-once delivery even if System.exit(0) races during ioExecutor drain).
         notifySlotClosedSync()
+        slotCloseNotifier.disarmShutdownHook()
         runCatching { finishAndRemoveTask() }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
         Process.killProcess(Process.myPid())
     }
 
@@ -2093,10 +2652,18 @@ open class BrowserActivity : ComponentActivity() {
         super.onDestroy()
         cancelExtensionBootTimers()
         cancelStartupCookieImportFallback()
+        cancelBackgroundDeactivation()
         cookieSummaryRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
         cookieSummaryRefreshRunnable = null
         persistTabsRunnable?.let { mainHandler.removeCallbacks(it) }
         persistTabsRunnable = null
+        proceedShutdownRunnable?.let { mainHandler.removeCallbacks(it) }
+        proceedShutdownRunnable = null
+        switchCookieExportTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        switchCookieExportTimeoutRunnable = null
+        switchCookieJoinTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        switchCookieJoinTimeoutRunnable = null
+        pendingSwitchCookieJoinCallback = null
         if (!shuttingDown) {
             shuttingDown = true
             dismissAllPendingPrompts()
@@ -2105,6 +2672,10 @@ open class BrowserActivity : ComponentActivity() {
             }
             runCatching { unregisterReceiver(closeSlotReceiver) }
             // Never SIGKILL at 0ms — give GeckoRuntime up to 2.5s (or onShutdown callback) to flush SQLite/DOMStorage!
+            beginGeckoRuntimeShutdown(fallbackTimeoutMs = 2500L)
+        } else if (!geckoShutdownStarted.get()) {
+            // Activity destroyed while shutdownProfileProcess() was still waiting on settle/cookie-export/join:
+            // advance directly into GeckoRuntime shutdown so :browser0 never hangs after join callbacks were cleared.
             beginGeckoRuntimeShutdown(fallbackTimeoutMs = 2500L)
         }
     }
@@ -2139,6 +2710,7 @@ open class BrowserActivity : ComponentActivity() {
         val st = liveStatus
 
         var showInspector by remember { mutableStateOf(false) }
+        var showContainerSwitcher by remember { mutableStateOf(false) }
         var showTabsGrid by remember { mutableStateOf(false) }
         var showAddressOverlay by remember { mutableStateOf(false) }
         var showCookieDialog by remember { mutableStateOf(false) }
@@ -2150,11 +2722,23 @@ open class BrowserActivity : ComponentActivity() {
         var showCheckSitesInSheet by remember { mutableStateOf(false) }
         var showFpDetailsInSheet by remember { mutableStateOf(false) }
 
-        val rotateAnim = remember { Animatable(0f) }
+        LaunchedEffect(resumeTick) {
+            fetchControlStatus()?.let {
+                liveStatus = it
+                if (it.workspaceCount > 0) {
+                    workspaceCount = it.workspaceCount
+                }
+            }
+        }
 
         LaunchedEffect(showInspector) {
             while (showInspector) {
-                fetchControlStatus()?.let { liveStatus = it }
+                fetchControlStatus()?.let {
+                    liveStatus = it
+                    if (it.workspaceCount > 0) {
+                        workspaceCount = it.workspaceCount
+                    }
+                }
                 delay(2000)
             }
         }
@@ -2169,6 +2753,7 @@ open class BrowserActivity : ComponentActivity() {
                 }
                 showAddressOverlay -> showAddressOverlay = false
                 showTabsGrid -> showTabsGrid = false
+                showContainerSwitcher -> showContainerSwitcher = false
                 showHistorySheet -> showHistorySheet = false
                 showBookmarkSheet -> showBookmarkSheet = false
                 showPasswordSheet -> showPasswordSheet = false
@@ -2243,10 +2828,11 @@ open class BrowserActivity : ComponentActivity() {
                                     gv.autofillEnabled = false
                                     gv.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                                     geckoViewRef = gv
-                                    activeTab()?.session?.let { s ->
-                                        if (ensureSessionOpen(s)) {
-                                            gv.setSession(s)
+                                    activeTab()?.let { cur ->
+                                        if (!cur.isStartPage && ensureSessionOpen(cur.session)) {
+                                            gv.setSession(cur.session)
                                         }
+                                        syncSessionActiveAndPriorityStates()
                                     }
                                 }
                             },
@@ -2370,8 +2956,14 @@ open class BrowserActivity : ComponentActivity() {
                                         modifier = Modifier.size(28.dp)
                                     )
                                     Spacer(Modifier.height(14.dp))
+                                    val isPureMode = currentPayload?.fingerprint?.zeroJsHookMode != false
+                                    val bootStatusText = when {
+                                        !isEngineReady -> "正在启动独立隔离引擎"
+                                        isPureMode -> "正在初始化隔离通道"
+                                        else -> "正在加载隐私隔离脚本"
+                                    }
                                     Text(
-                                        text = if (!isEngineReady) "正在启动独立隔离内核" else "正在注入指纹隔离层",
+                                        text = bootStatusText,
                                         fontFamily = AtelierSerifFamily,
                                         color = InkPrimary,
                                         fontSize = 15.sp,
@@ -2387,7 +2979,6 @@ open class BrowserActivity : ComponentActivity() {
             // ==================== 2. BOTTOM FLOATING LIQUID MILKY GLASS SAFARI BAR ====================
             val isStart = tab?.isStartPage == true
             val shieldCode = when {
-                isRotatingIp -> "..."
                 !st?.countryCode.isNullOrBlank() -> st!!.countryCode.uppercase().take(2)
                 proxyModeLabel.contains("直连") -> "直连"
                 else -> "代理"
@@ -2423,7 +3014,7 @@ open class BrowserActivity : ComponentActivity() {
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Lock,
+                            imageVector = AppIcons.Lock,
                             contentDescription = null,
                             tint = InkTertiary,
                             modifier = Modifier.size(12.dp)
@@ -2548,7 +3139,7 @@ open class BrowserActivity : ComponentActivity() {
                             ) {
                                 if (!isStart) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Lock,
+                                        imageVector = AppIcons.Lock,
                                         contentDescription = null,
                                         tint = InkTertiary,
                                         modifier = Modifier.size(13.dp)
@@ -2583,7 +3174,7 @@ open class BrowserActivity : ComponentActivity() {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (tab?.isLoading == true) Icons.Outlined.Close else Icons.Outlined.Refresh,
+                                    imageVector = if (tab?.isLoading == true) AppIcons.Close else AppIcons.Refresh,
                                     contentDescription = "刷新",
                                     tint = InkSecondary,
                                     modifier = Modifier.size(17.dp)
@@ -2592,7 +3183,7 @@ open class BrowserActivity : ComponentActivity() {
                         }
                     }
 
-                    // Native 5-Key Wireframe Bottom Toolbar (< | > | ⇄ Rotate IP | [3] Tabs | ⋯ Shield)
+                    // Native 5-Key Wireframe Bottom Toolbar (< | > | Stacked Containers | [3] Tabs | ⋯ Shield)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2602,46 +3193,59 @@ open class BrowserActivity : ComponentActivity() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SafariToolbarIcon(
-                            icon = Icons.AutoMirrored.Outlined.ArrowBackIos,
+                            icon = AppIcons.ArrowBackIos,
                             contentDescription = "后退",
                             enabled = tab != null && !tab.isStartPage && tab.canGoBack,
                             onClick = { tab?.session?.goBack() }
                         )
                         SafariToolbarIcon(
-                            icon = Icons.AutoMirrored.Outlined.ArrowForwardIos,
+                            icon = AppIcons.ArrowForwardIos,
                             contentDescription = "前进",
                             enabled = tab != null && !tab.isStartPage && tab.canGoForward,
                             onClick = { tab?.session?.goForward() }
                         )
-                        // Center Quick Rotate IP Button with 360° spin feedback
+                        // Center Multi-Container Switcher Button + Charcoal Count Badge (visible when >= 2 open)
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .springClickable(enabled = !isRotatingIp, haptic = true) {
-                                    scope.launch {
-                                        rotateAnim.snapTo(0f)
-                                        rotateAnim.animateTo(360f, tween(620, easing = FastOutSlowInEasing))
-                                    }
-                                    scope.launch { triggerDynamicIpRotate(reloadPage = true) }
-                                },
+                                .size(40.dp)
+                                .springClickable(haptic = true) { showContainerSwitcher = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isRotatingIp) {
-                                CircularProgressIndicator(
-                                    color = VertexSky,
-                                    strokeWidth = 1.8.dp,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            } else {
+                            Box(
+                                modifier = Modifier.size(26.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Sync,
-                                    contentDescription = "一键换IP",
+                                    imageVector = AppIcons.Layers,
+                                    contentDescription = "切换容器",
                                     tint = InkPrimary,
-                                    modifier = Modifier
-                                        .size(19.dp)
-                                        .graphicsLayer { rotationZ = rotateAnim.value }
+                                    modifier = Modifier.size(20.dp)
                                 )
+                                if (workspaceCount >= 2) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 5.dp, y = (-3).dp)
+                                            .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                                            .clip(CircleShape)
+                                            .background(PaperWhite)
+                                            .padding(1.5.dp)
+                                            .clip(CircleShape)
+                                            .background(InkPrimary)
+                                            .padding(horizontal = 3.5.dp, vertical = 0.5.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (workspaceCount > 99) "99" else "$workspaceCount",
+                                            color = PaperWhite,
+                                            fontFamily = AtelierMonoFamily,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            lineHeight = 10.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
                         // Authentic Mobile Browser Rounded-Square Tab Count Button [ 3 ]
@@ -2669,7 +3273,7 @@ open class BrowserActivity : ComponentActivity() {
                             }
                         }
                         SafariToolbarIcon(
-                            icon = Icons.Outlined.MoreHoriz,
+                            icon = AppIcons.MoreHoriz,
                             contentDescription = "环境菜单",
                             enabled = true,
                             onClick = { showInspector = true }
@@ -2771,7 +3375,7 @@ open class BrowserActivity : ComponentActivity() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Key,
+                            imageVector = AppIcons.Key,
                             contentDescription = null,
                             tint = VertexSky,
                             modifier = Modifier.size(16.dp)
@@ -2832,7 +3436,7 @@ open class BrowserActivity : ComponentActivity() {
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                imageVector = AppIcons.Close,
                                 contentDescription = "忽略填充",
                                 tint = InkSecondary,
                                 modifier = Modifier.size(14.dp)
@@ -2905,7 +3509,7 @@ open class BrowserActivity : ComponentActivity() {
                                 .clickable { showInspector = false },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = InkSecondary, modifier = Modifier.size(16.dp))
+                            Icon(AppIcons.Close, contentDescription = "关闭", tint = InkSecondary, modifier = Modifier.size(16.dp))
                         }
                     }
 
@@ -2983,11 +3587,60 @@ open class BrowserActivity : ComponentActivity() {
                                     )
                                 }
 
+                                // Locked IP hint strip (IP rotation intentionally disabled during active session)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Alabaster)
+                                        .border(1.dp, SwissLine, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Lock,
+                                            contentDescription = null,
+                                            tint = InkTertiary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "IP锁定中 · 关闭后可换",
+                                            color = InkSecondary,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Surface(
+                                        color = PaperWhite,
+                                        shape = CircleShape,
+                                        border = BorderStroke(1.dp, SwissLine)
+                                    ) {
+                                        Text(
+                                            text = "已锁定",
+                                            color = InkTertiary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+
                                 VertexPrimaryButton(
-                                    text = if (isRotatingIp) "正在热切换 IP..." else "一键换 IP 并刷新",
-                                    loading = isRotatingIp,
-                                    icon = Icons.Outlined.Sync,
-                                    onClick = { scope.launch { triggerDynamicIpRotate(reloadPage = true) } },
+                                    text = if (workspaceCount >= 2) "切换容器 · 已开 $workspaceCount" else "切换容器",
+                                    icon = AppIcons.Layers,
+                                    onClick = {
+                                        showInspector = false
+                                        showContainerSwitcher = true
+                                    },
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(vertical = 12.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -3017,7 +3670,7 @@ open class BrowserActivity : ComponentActivity() {
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(16.dp))
+                                    Icon(AppIcons.ChevronRight, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(16.dp))
                                 }
 
                                 AnimatedVisibility(visible = showFpDetailsInSheet) {
@@ -3052,7 +3705,7 @@ open class BrowserActivity : ComponentActivity() {
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             ShieldActionTile(
-                                icon = Icons.Outlined.History,
+                                icon = AppIcons.History,
                                 label = "历史",
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -3060,7 +3713,7 @@ open class BrowserActivity : ComponentActivity() {
                                 showHistorySheet = true
                             }
                             ShieldActionTile(
-                                icon = Icons.Outlined.BookmarkBorder,
+                                icon = AppIcons.BookmarkBorder,
                                 label = "书签",
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -3069,7 +3722,7 @@ open class BrowserActivity : ComponentActivity() {
                                 showBookmarkSheet = true
                             }
                             ShieldActionTile(
-                                icon = Icons.Outlined.Key,
+                                icon = AppIcons.Key,
                                 label = "密码",
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -3077,7 +3730,7 @@ open class BrowserActivity : ComponentActivity() {
                                 showPasswordSheet = true
                             }
                             ShieldActionTile(
-                                icon = Icons.Outlined.Cookie,
+                                icon = AppIcons.Cookie,
                                 label = "Cookie",
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -3092,7 +3745,7 @@ open class BrowserActivity : ComponentActivity() {
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             ShieldActionTile(
-                                icon = if (isActivePageBookmarked) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                                icon = if (isActivePageBookmarked) AppIcons.Star else AppIcons.StarOutline,
                                 label = if (isActivePageBookmarked) "已收藏" else "收藏",
                                 highlighted = isActivePageBookmarked,
                                 modifier = Modifier.weight(1f)
@@ -3114,7 +3767,7 @@ open class BrowserActivity : ComponentActivity() {
                                 }
                             }
                             ShieldActionTile(
-                                icon = Icons.Outlined.Radar,
+                                icon = AppIcons.Radar,
                                 label = "检测站",
                                 highlighted = showCheckSitesInSheet,
                                 modifier = Modifier.weight(1f)
@@ -3122,7 +3775,7 @@ open class BrowserActivity : ComponentActivity() {
                                 showCheckSitesInSheet = !showCheckSitesInSheet
                             }
                             ShieldActionTile(
-                                icon = Icons.Outlined.Home,
+                                icon = AppIcons.Home,
                                 label = "起始页",
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -3133,12 +3786,14 @@ open class BrowserActivity : ComponentActivity() {
                                         it.copy(isStartPage = true, title = "新标签页", isPendingLazyRestore = false)
                                     }
                                     isBottomBarCollapsed = false
+                                    runCatching { geckoViewRef?.releaseSession() }
+                                    syncSessionActiveAndPriorityStates()
                                     schedulePersistTabs()
                                 }
                             }
                             ShieldActionTile(
-                                icon = Icons.Outlined.PowerSettingsNew,
-                                label = "关闭",
+                                icon = AppIcons.PowerSettingsNew,
+                                label = "关闭容器",
                                 isDanger = true,
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -3170,13 +3825,29 @@ open class BrowserActivity : ComponentActivity() {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(label, color = InkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(16.dp))
+                                    Icon(AppIcons.ChevronRight, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+
+        // ==================== 5b. MULTI-CONTAINER WORKSPACE SWITCHER SHEET ====================
+        if (showContainerSwitcher) {
+            ContainerSwitcherSheet(
+                currentProfileId = profileId,
+                currentTabCount = tabs.size.coerceAtLeast(1),
+                onFetchContainers = { fetchContainerList() },
+                onCloseSuspendedContainer = { targetId -> postWorkspaceClose(targetId) },
+                onWorkspaceCountChanged = { count -> workspaceCount = count.coerceAtLeast(1) },
+                onSelectContainerToSwitch = { targetId -> launchContainerSwitch(targetId) },
+                onShowMessage = { msg ->
+                    Toast.makeText(this@BrowserActivity, msg, Toast.LENGTH_SHORT).show()
+                },
+                onDismiss = { showContainerSwitcher = false }
+            )
         }
 
         // ==================== 6. LIVE COOKIE IMPORT / EXPORT DIALOG ====================
@@ -3663,11 +4334,16 @@ open class BrowserActivity : ComponentActivity() {
         const val EXTRA_ACCOUNT_TOTP_SECRET = "account_totp_secret"
         const val EXTRA_CONTROL_PORT = "control_port"
         const val EXTRA_CONTROL_TOKEN = "control_token"
+        const val EXTRA_LAUNCH_SEQ = "launch_seq"
         const val EXTRA_EXIT_IP = "exit_ip"
         const val EXTRA_EXIT_COUNTRY = "exit_country"
         const val EXTRA_EXIT_CITY = "exit_city"
         const val EXTRA_EXIT_LATENCY = "exit_latency"
         const val EXTRA_PROXY_MODE = "proxy_mode"
+        const val EXTRA_TARGET_PROFILE_ID = "target_profile_id"
+        const val EXTRA_KEEP_TABS_FOR_SUSPEND = "keep_tabs_for_suspend"
+        const val EXTRA_IS_WORKSPACE_RESUME = "is_workspace_resume"
+        const val EXTRA_WORKSPACE_COUNT = "workspace_count"
     }
 }
 
@@ -3784,7 +4460,7 @@ private fun AtelierStartPageView(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Search,
+                        imageVector = AppIcons.Search,
                         contentDescription = "搜索",
                         tint = InkSecondary,
                         modifier = Modifier.size(18.dp)
@@ -3811,7 +4487,7 @@ private fun AtelierStartPageView(
                         ) {
                             SearchEngineMicroIcon(engine = searchEngine, size = 13.dp)
                             Icon(
-                                imageVector = Icons.Outlined.ChevronRight,
+                                imageVector = AppIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = InkTertiary,
                                 modifier = Modifier.size(13.dp)
@@ -3862,7 +4538,7 @@ private fun AtelierStartPageView(
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Add,
+                                            imageVector = AppIcons.Add,
                                             contentDescription = "添加站点",
                                             tint = VertexSky,
                                             modifier = Modifier.size(12.dp)
@@ -3906,7 +4582,7 @@ private fun AtelierStartPageView(
                                 )
                                 VertexSecondaryButton(
                                     text = "添加书签",
-                                    icon = Icons.Outlined.Add,
+                                    icon = AppIcons.Add,
                                     onClick = onAddQuickSite
                                 )
                             }
@@ -3951,7 +4627,7 @@ private fun AtelierStartPageView(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Outlined.Add,
+                                                        imageVector = AppIcons.Add,
                                                         contentDescription = "添加",
                                                         tint = InkTertiary,
                                                         modifier = Modifier.size(20.dp)
@@ -4030,7 +4706,7 @@ private fun AtelierStartPageView(
                                     fontWeight = FontWeight.Medium
                                 )
                                 Spacer(Modifier.width(2.dp))
-                                Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(15.dp))
+                                Icon(AppIcons.ChevronRight, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(15.dp))
                             }
                         }
                     }
@@ -4177,7 +4853,7 @@ private fun AtelierTabGridOverlay(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Close,
+                                        imageVector = AppIcons.Close,
                                         contentDescription = "关闭标签",
                                         tint = InkSecondary,
                                         modifier = Modifier.size(13.dp)
@@ -4310,7 +4986,7 @@ private fun AtelierTabGridOverlay(
                             .springClickable(haptic = true, onClick = onNewTab),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Outlined.Add, contentDescription = "新标签", tint = InkPrimary, modifier = Modifier.size(19.dp))
+                        Icon(AppIcons.Add, contentDescription = "新标签", tint = InkPrimary, modifier = Modifier.size(19.dp))
                     }
 
                     Text(
@@ -4479,7 +5155,7 @@ private fun AddressSearchOverlay(
                                 .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.Search, contentDescription = null, tint = InkSecondary, modifier = Modifier.size(17.dp))
+                            Icon(AppIcons.Search, contentDescription = null, tint = InkSecondary, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(8.dp))
                             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                 if (query.isEmpty()) {
@@ -4510,7 +5186,7 @@ private fun AddressSearchOverlay(
                             }
                             if (query.isNotEmpty()) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Close,
+                                    imageVector = AppIcons.Close,
                                     contentDescription = "清空",
                                     tint = InkTertiary,
                                     modifier = Modifier
@@ -4626,7 +5302,7 @@ private fun AddressSearchOverlay(
                                             }
                                         } else {
                                             Icon(
-                                                imageVector = Icons.Outlined.NorthWest,
+                                                imageVector = AppIcons.NorthWest,
                                                 contentDescription = null,
                                                 tint = Color(0xFFB4B4B4),
                                                 modifier = Modifier.size(14.dp)

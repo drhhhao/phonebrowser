@@ -32,11 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -54,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
 import com.phonebrowser.app.ui.theme.DiamondAmber
 import com.phonebrowser.app.ui.theme.DiamondAmberSoft
@@ -129,7 +125,7 @@ fun AppUpdateSheet(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            imageVector = AppIcons.OpenInNew,
                             contentDescription = null,
                             tint = InkSecondary,
                             modifier = Modifier.size(12.5.dp)
@@ -490,7 +486,7 @@ private fun AvailableActionDock(
     ) {
         VertexPrimaryButton(
             text = if (canDownloadInApp) "立即更新" else "前往发布页下载",
-            icon = if (canDownloadInApp) Icons.Outlined.Download else Icons.AutoMirrored.Outlined.OpenInNew,
+            icon = if (canDownloadInApp) AppIcons.Download else AppIcons.OpenInNew,
             onClick = onPrimaryClick,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
@@ -629,7 +625,7 @@ private fun DownloadingActionDock(
             )
             VertexSecondaryButton(
                 text = "浏览器打开",
-                icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                icon = AppIcons.OpenInNew,
                 onClick = onOpenInBrowser,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(11.dp),
@@ -730,7 +726,7 @@ private fun VerifyingActionDock(
             )
             VertexSecondaryButton(
                 text = "浏览器打开",
-                icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                icon = AppIcons.OpenInNew,
                 onClick = onOpenInBrowser,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(11.dp),
@@ -817,7 +813,7 @@ private fun ReadyToInstallActionDock(
 
         VertexPrimaryButton(
             text = if (state.needsUnknownSourcesPermission) "授权并安装" else "立即安装",
-            icon = Icons.Outlined.SystemUpdateAlt,
+            icon = AppIcons.SystemUpdateAlt,
             onClick = onInstall,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
@@ -911,7 +907,7 @@ private fun FailedActionDock(
         ) {
             VertexPrimaryButton(
                 text = "重试下载",
-                icon = Icons.Outlined.Refresh,
+                icon = AppIcons.Refresh,
                 onClick = onRetry,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(11.dp),
@@ -919,7 +915,7 @@ private fun FailedActionDock(
             )
             VertexSecondaryButton(
                 text = "浏览器打开",
-                icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                icon = AppIcons.OpenInNew,
                 onClick = onOpenInBrowser,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(11.dp),

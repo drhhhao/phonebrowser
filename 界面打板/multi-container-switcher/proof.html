@@ -1,0 +1,3142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PhoneBrowser · Atelier Vertex 多开容器切换与防关联设计打板</title>
+<style>
+  @font-face {
+    font-family: 'AtelierSerif';
+    src: local('Noto Serif Bold'), url('file:///C:/Windows/Fonts/NotoSerif-Bold.ttf');
+    font-weight: 700;
+  }
+  @font-face {
+    font-family: 'AtelierSerifSC';
+    src: url('file:///C:/Windows/Fonts/NotoSerifSC-VF.ttf');
+    font-weight: 400 800;
+  }
+  @font-face {
+    font-family: 'AtelierSans';
+    src: url('file:///C:/Windows/Fonts/NotoSansSC-VF.ttf');
+    font-weight: 300 800;
+  }
+  @font-face {
+    font-family: 'AtelierMono';
+    src: url('file:///C:/Windows/Fonts/CascadiaMono.ttf');
+    font-weight: 400 700;
+  }
+
+  :root {
+    --paper: #FFFFFF;
+    --alabaster: #FAFAFA;
+    --warm-sand: #F6F4F0;
+    --warm-mist: #F3F1ED;
+    --board-bg: #F2F2EF;
+
+    --ink: #171717;
+    --ink2: #525252;
+    --ink3: #8C8C8C;
+
+    --line: #E8E8E8;
+    --line-soft: #F1F1F1;
+    --crosshair: #BDBDBD;
+    --hatch: rgba(23, 23, 23, 0.04);
+
+    --sky: #2563EB;
+    --sky-soft: rgba(37, 99, 235, 0.086);
+    --sky-border: rgba(37, 99, 235, 0.26);
+
+    --emerald: #10B981;
+    --emerald-soft: rgba(16, 185, 129, 0.10);
+    --emerald-border: rgba(16, 185, 129, 0.34);
+    --emerald-text: #047857;
+
+    --amber: #EA580C;
+    --amber-soft: rgba(234, 88, 12, 0.10);
+    --amber-border: rgba(234, 88, 12, 0.28);
+    --amber-text: #B45309;
+
+    --rose: #E11D48;
+    --rose-soft: #FFF4F5;
+    --rose-border: #FECDD3;
+
+    --cloud: rgba(23, 23, 23, 0.065);
+
+    --serif: 'AtelierSerif', 'AtelierSerifSC', 'Georgia', serif;
+    --sans: 'AtelierSans', 'Segoe UI', sans-serif;
+    --mono: 'AtelierMono', 'Consolas', monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background: var(--board-bg);
+    font-family: var(--sans);
+    color: var(--ink);
+    overflow: hidden;
+  }
+
+  /* ===== BOARD CONTAINERS ===== */
+  .board {
+    display: none;
+    flex-direction: column;
+    background: var(--board-bg);
+    gap: 20px;
+  }
+  .board.active { display: flex; }
+
+  .board.gallery-3x2 {
+    width: 1356px;
+    padding: 32px 48px 28px;
+  }
+  .board.triple {
+    width: 1356px;
+    padding: 30px 48px 28px;
+  }
+  .board.solo {
+    width: 462px;
+    padding: 22px 36px 26px;
+    gap: 12px;
+  }
+  .board.dual {
+    width: 888px;
+    padding: 24px 36px 26px;
+    gap: 14px;
+  }
+
+  /* ===== EXHIBITION HEADER & FOOTER ===== */
+  .board-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-bottom: 14px;
+    border-bottom: 1px solid #E2E2DE;
+    position: relative;
+  }
+  .board-header::before, .board-header::after {
+    content: '+';
+    position: absolute;
+    bottom: -9px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: #B4B4B0;
+    line-height: 1;
+  }
+  .board-header::before { left: -3px; }
+  .board-header::after { right: -3px; }
+
+  .bh-kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 1.3px;
+    color: var(--ink3);
+    text-transform: uppercase;
+    margin-bottom: 5px;
+  }
+  .bh-title {
+    font-family: var(--serif);
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .bh-num {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 700;
+    background: var(--ink);
+    color: #FFF;
+    padding: 3px 8px;
+    border-radius: 6px;
+    letter-spacing: 0.4px;
+  }
+  .bh-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .bh-pill {
+    font-size: 11.5px;
+    color: var(--ink2);
+    background: #FFFFFF;
+    border: 1px solid #E4E4E0;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .phones-row {
+    display: flex;
+    gap: 45px;
+    align-items: flex-start;
+  }
+  .phones-row.dual-gap {
+    gap: 36px;
+  }
+
+  .phone-col {
+    width: 390px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .phone-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px;
+    gap: 8px;
+  }
+  .pc-main {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+  }
+  .pc-badge {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink2);
+    background: #E6E6E2;
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  .pc-badge.sky {
+    background: var(--sky-soft);
+    color: var(--sky);
+    border: 1px solid var(--sky-border);
+  }
+  .pc-badge.emerald {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+    border: 1px solid var(--emerald-border);
+  }
+  .pc-badge.amber {
+    background: var(--amber-soft);
+    color: var(--amber-text);
+    border: 1px solid var(--amber-border);
+  }
+  .pc-badge.rose {
+    background: var(--rose-soft);
+    color: var(--rose);
+    border: 1px solid var(--rose-border);
+  }
+  .pc-badge.ink {
+    background: var(--ink);
+    color: #FFF;
+  }
+  .pc-sub {
+    font-size: 11.5px;
+    color: var(--ink3);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .frame-note {
+    font-size: 11.5px;
+    color: var(--ink2);
+    line-height: 1.5;
+    padding: 8px 11px;
+    background: #FFFFFF;
+    border: 1px solid #E5E5E1;
+    border-radius: 10px;
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+  }
+  .frame-note .fn-dot {
+    width: 6px;
+    height: 6px;
+    background: var(--ink);
+    transform: rotate(45deg);
+    margin-top: 5px;
+    flex-shrink: 0;
+  }
+  .frame-note .fn-dot.rose { background: var(--rose); }
+  .frame-note .fn-dot.emerald { background: var(--emerald); }
+  .frame-note .fn-dot.sky { background: var(--sky); }
+
+  .board-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 13px;
+    border-top: 1px solid #E2E2DE;
+    font-size: 11.5px;
+    color: var(--ink2);
+  }
+  .bf-items {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+  }
+  .bf-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .bf-key {
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  /* ===== PHONE SHELL (EXACT 390 x 844) ===== */
+  .phone {
+    width: 390px;
+    height: 844px;
+    background: var(--paper);
+    border-radius: 36px;
+    border: 3px solid #1E1E20;
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.06),
+      0 22px 46px -18px rgba(0, 0, 0, 0.16),
+      0 4px 12px -4px rgba(0, 0, 0, 0.06);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .status-bar {
+    height: 34px;
+    padding: 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    position: relative;
+    background: var(--paper);
+    z-index: 20;
+  }
+  .sb-time {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: -0.2px;
+  }
+  .sb-cam {
+    position: absolute;
+    left: 50%;
+    top: 11px;
+    transform: translateX(-50%);
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #1A1A1C;
+  }
+  .sb-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .sb-vpn {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    border: 1.2px solid var(--ink);
+    border-radius: 3px;
+    padding: 0.5px 3px;
+    line-height: 1.1;
+  }
+
+  .home-indicator {
+    position: absolute;
+    bottom: 7px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 124px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(23, 23, 23, 0.28);
+    z-index: 60;
+  }
+
+  /* ===== SHARED ATELIER VERTEX PRIMITIVES ===== */
+  .diamond {
+    width: 6px;
+    height: 6px;
+    transform: rotate(45deg);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .diamond.sm { width: 5px; height: 5px; }
+  .diamond.emerald { background: var(--emerald); }
+  .diamond.sky { background: var(--sky); }
+  .diamond.amber { background: var(--amber); }
+  .diamond.rose { background: var(--rose); }
+  .diamond.ink { background: var(--ink); }
+  .diamond.muted { background: var(--ink3); }
+
+  /* CrosshairFrame: authentic 4 corner + ticks */
+  .crosshair-wrap {
+    position: relative;
+  }
+  .ch-tick {
+    position: absolute;
+    width: 9px;
+    height: 9px;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .ch-tick::before, .ch-tick::after {
+    content: '';
+    position: absolute;
+    background: var(--crosshair);
+  }
+  .ch-tick::before {
+    width: 9px;
+    height: 1px;
+    top: 4px;
+    left: 0;
+  }
+  .ch-tick::after {
+    width: 1px;
+    height: 9px;
+    left: 4px;
+    top: 0;
+  }
+  .ch-tick.rose::before, .ch-tick.rose::after {
+    background: #F4A5B5;
+  }
+  .ch-tl { top: -4.5px; left: -4.5px; }
+  .ch-tr { top: -4.5px; right: -4.5px; }
+  .ch-bl { bottom: -4.5px; left: -4.5px; }
+  .ch-br { bottom: -4.5px; right: -4.5px; }
+
+  .swiss-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 1px 3px rgba(23, 23, 23, 0.04);
+  }
+  .swiss-card.rose-border {
+    border-color: var(--rose-border);
+  }
+  .swiss-card.emerald-border {
+    border-color: var(--emerald-border);
+  }
+  .swiss-card.sky-border {
+    border-color: var(--sky-border);
+  }
+  .swiss-card.amber-border {
+    border-color: var(--amber-border);
+  }
+
+  /* Swiss Hatch Divider */
+  .hatch-divider {
+    height: 10px;
+    width: 100%;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background: repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 5px,
+      var(--hatch) 5px,
+      var(--hatch) 6px
+    );
+    position: relative;
+    flex-shrink: 0;
+  }
+  .hatch-divider::before, .hatch-divider::after {
+    content: '+';
+    position: absolute;
+    top: -7.5px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--crosshair);
+    line-height: 1;
+  }
+  .hatch-divider::before { left: 16px; }
+  .hatch-divider::after { right: 16px; }
+
+  .hairline-cross {
+    height: 1px;
+    background: var(--line);
+    width: 100%;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .hairline-cross::before, .hairline-cross::after {
+    content: '+';
+    position: absolute;
+    top: -6.5px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--crosshair);
+    line-height: 1;
+  }
+  .hairline-cross::before { left: 16px; }
+  .hairline-cross::after { right: 16px; }
+
+  /* Country Flag Badge */
+  .flag-badge {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex-shrink: 0;
+    box-shadow: 0 1px 2px rgba(23,23,23,0.03);
+  }
+  .flag-badge.md { width: 38px; height: 38px; border-radius: 11px; }
+  .flag-badge.sm { width: 34px; height: 34px; border-radius: 10px; }
+  .flag-badge.lg { width: 52px; height: 52px; border-radius: 15px; }
+  .flag-badge.active-ring {
+    border: 1.5px solid var(--ink);
+    box-shadow: 0 0 0 4px rgba(23,23,23,0.06);
+  }
+  .flag-badge.muted { opacity: 0.78; }
+
+  .flag-status-dot {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 8px;
+    height: 8px;
+    transform: rotate(45deg);
+    border: 1.5px solid var(--paper);
+    border-radius: 1.5px;
+  }
+  .flag-status-dot.emerald { background: var(--emerald); }
+  .flag-status-dot.sky { background: var(--sky); }
+  .flag-status-dot.amber { background: var(--amber); }
+  .flag-status-dot.rose { background: var(--rose); }
+
+  /* Chips & Micro Badges (2-4 chars) */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2.5px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .chip.emerald {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+  }
+  .chip.sky {
+    background: var(--sky-soft);
+    color: var(--sky);
+    border: 1px solid rgba(37, 99, 235, 0.16);
+  }
+  .chip.amber {
+    background: var(--amber-soft);
+    color: var(--amber-text);
+    border: 1px solid rgba(234, 88, 12, 0.22);
+  }
+  .chip.rose {
+    background: var(--rose-soft);
+    color: var(--rose);
+    border: 1px solid var(--rose-border);
+  }
+  .chip.neutral {
+    background: var(--alabaster);
+    color: var(--ink3);
+    border: 1px solid var(--line);
+  }
+  .chip.mono {
+    font-family: var(--mono);
+  }
+
+  /* Buttons */
+  .btn-primary {
+    width: 100%;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--ink);
+    color: #FFFFFF;
+    font-size: 13.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    letter-spacing: 0.1px;
+  }
+  .btn-secondary {
+    width: 100%;
+    height: 42px;
+    border-radius: 12px;
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    font-size: 13px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .close-circle {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink2);
+    flex-shrink: 0;
+  }
+
+  /* ===== YOUTUBE MOBILE BACKDROP (Matching Real Device Screenshot) ===== */
+  .yt-backdrop {
+    flex: 1;
+    background: #FFFFFF;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+  }
+  .yt-topbar {
+    height: 48px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #F2F2F2;
+  }
+  .yt-logo {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.6px;
+    color: #0F0F0F;
+  }
+  .yt-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    color: #262626;
+  }
+  .yt-signin-row {
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13.5px;
+    color: #262626;
+    font-weight: 500;
+  }
+  .yt-feed {
+    padding: 8px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .yt-video-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .yt-thumb {
+    width: 100%;
+    height: 192px;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #F5F5F3 0%, #EAEAE6 100%);
+    border: 1px solid #ECECE8;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .yt-thumb-pill {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    background: rgba(23,23,23,0.78);
+    color: #FFF;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  .yt-meta {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+  }
+  .yt-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #EFEFED;
+    border: 1px solid #E4E4E0;
+    flex-shrink: 0;
+  }
+  .yt-lines {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .yt-line-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #171717;
+    line-height: 1.35;
+  }
+  .yt-line-sub {
+    font-size: 11.5px;
+    color: #737373;
+  }
+
+  /* ===== FLOATING LIQUID MILKY GLASS BROWSER BOTTOM CHROME (1A) ===== */
+  .browser-chrome {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 10px 14px 20px;
+    background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.92) 28%, rgba(255,255,255,0.98) 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    z-index: 30;
+  }
+  .address-capsule {
+    height: 46px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid rgba(23, 23, 23, 0.10);
+    box-shadow: 0 8px 24px -8px rgba(23, 23, 23, 0.14), 0 1px 3px rgba(23, 23, 23, 0.05);
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .shield-pill {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 9px;
+    border-radius: 999px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .address-domain {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .reload-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink2);
+  }
+
+  .toolbar-5key {
+    height: 40px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .tb-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    color: var(--ink);
+  }
+  .tb-btn.disabled { color: #CCCCCC; }
+  .tb-btn.highlight-ring {
+    background: rgba(23, 23, 23, 0.055);
+    border: 1px solid rgba(23, 23, 23, 0.14);
+  }
+
+  /* Center Multi-Container Switcher Icon + Charcoal Count Badge */
+  .container-icon-wrap {
+    position: relative;
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .container-count-badge {
+    position: absolute;
+    top: -4px;
+    right: -6px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3.5px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: #FFFFFF;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid #FFFFFF;
+    line-height: 1;
+  }
+
+  .tab-count-box {
+    width: 21px;
+    height: 21px;
+    border-radius: 6px;
+    border: 1.6px solid var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  /* Callout floating banner inside 1A */
+  .upgrade-callout {
+    position: absolute;
+    bottom: 122px;
+    left: 20px;
+    right: 20px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid #DCDCD7;
+    border-radius: 14px;
+    padding: 11px 13px;
+    box-shadow: 0 12px 28px -10px rgba(23, 23, 23, 0.16);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 35;
+  }
+  .upgrade-callout::after {
+    content: '';
+    position: absolute;
+    bottom: -6px;
+    left: 50%;
+    transform: translateX(-50%) rotate(45deg);
+    width: 10px;
+    height: 10px;
+    background: #FFFFFF;
+    border-right: 1px solid #DCDCD7;
+    border-bottom: 1px solid #DCDCD7;
+  }
+  .uc-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .uc-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .uc-sub {
+    font-size: 11px;
+    color: var(--ink2);
+  }
+  .uc-diff {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 5px 8px;
+  }
+  .uc-old {
+    color: var(--rose);
+    text-decoration: line-through;
+    opacity: 0.85;
+  }
+  .uc-new {
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  /* ===== SCRIM + BOTTOM SHEET ===== */
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(23, 23, 23, 0.36);
+    z-index: 35;
+  }
+  .bottom-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: #FFFFFF;
+    border-radius: 28px 28px 0 0;
+    box-shadow: 0 -10px 36px rgba(23, 23, 23, 0.14);
+    border-top: 1px solid rgba(255, 255, 255, 0.98);
+    padding: 10px 18px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    z-index: 40;
+  }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 99px;
+    background: #525252;
+    opacity: 0.72;
+    margin: 0 auto 2px;
+    flex-shrink: 0;
+  }
+
+  /* ===== SCREEN 1B: ENVIRONMENT SHIELD DRAWER ===== */
+  .shield-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .shield-title-col {
+    flex: 1;
+    min-width: 0;
+  }
+  .shield-name {
+    font-family: var(--serif);
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .shield-sub {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--emerald-text);
+    margin-top: 1px;
+  }
+
+  .telemetry-body {
+    padding: 15px 15px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .tele-ip-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .tele-ip {
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.3px;
+  }
+  .tele-lat {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--emerald-text);
+    background: var(--emerald-soft);
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+  .tele-geo {
+    font-size: 12px;
+    color: var(--ink2);
+  }
+  .tele-traffic-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11.5px;
+  }
+  .tele-bytes {
+    font-family: var(--mono);
+    color: var(--ink3);
+  }
+  .tele-ks {
+    color: var(--emerald-text);
+    font-weight: 500;
+  }
+
+  .lock-hint-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    background: var(--alabaster);
+    border: 1px solid var(--line-soft);
+    border-radius: 9px;
+    margin-top: 1px;
+  }
+  .lock-hint-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--ink2);
+    font-weight: 500;
+  }
+  .lock-hint-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink3);
+    background: var(--paper);
+    border: 1px solid var(--line);
+    padding: 1.5px 6px;
+    border-radius: 999px;
+  }
+
+  .fp-strip {
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    padding: 11px 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .action-grid-2x4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 9px;
+  }
+  .grid-tile {
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    padding: 11px 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    color: var(--ink);
+  }
+  .grid-tile span {
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .grid-tile.danger {
+    background: var(--rose-soft);
+    border-color: var(--rose-border);
+    color: var(--rose);
+  }
+
+  /* Old-screen highlight box for Before/After contrast */
+  .pain-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--rose);
+    background: var(--rose-soft);
+    border: 1px dashed #F43F5E;
+    padding: 3px 8px;
+    border-radius: 7px;
+  }
+  .old-rotate-danger-ring {
+    border: 1.5px dashed #E11D48;
+    border-radius: 14px;
+    padding: 3px;
+    background: rgba(225, 29, 72, 0.04);
+  }
+
+  /* ===== SCREEN 2: MULTI-CONTAINER SWITCHER SHEET ===== */
+  .switcher-sheet {
+    height: 752px;
+    padding: 10px 18px 22px;
+    gap: 11px;
+  }
+  .sheet-top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .sheet-serif-title {
+    font-family: var(--serif);
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.3px;
+  }
+  .sheet-subtitle {
+    font-size: 11.5px;
+    color: var(--ink3);
+    margin-top: 2px;
+  }
+  .sheet-right-controls {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .sec-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+  }
+  .sec-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink3);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sec-meta {
+    font-size: 11px;
+    color: var(--ink3);
+  }
+  .sec-meta.mono { font-family: var(--mono); }
+
+  .ws-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ws-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 10px 11px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .ws-card.active-card {
+    border-color: var(--emerald-border);
+    background: linear-gradient(180deg, #FFFFFF 0%, #FBFEFC 100%);
+    box-shadow: 0 2px 8px -4px rgba(16, 185, 129, 0.16);
+  }
+  .ws-card.warn-card {
+    border-color: var(--amber-border);
+  }
+  .ws-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .ws-name-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .ws-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ws-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--ink2);
+  }
+  .ws-ip {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink2);
+  }
+  .ws-tabs {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink3);
+  }
+  .ws-close-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink3);
+    flex-shrink: 0;
+  }
+
+  .search-box {
+    height: 36px;
+    border-radius: 11px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    padding: 0 11px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--ink3);
+  }
+
+  .quick-open-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .qo-row {
+    padding: 9px 11px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .qo-row + .qo-row {
+    border-top: 1px solid var(--line-soft);
+  }
+  .qo-row.collision-row {
+    background: rgba(255, 244, 245, 0.55);
+  }
+  .qo-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .qo-name-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .qo-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .qo-sub {
+    font-size: 11px;
+    color: var(--ink3);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .qo-sub .mono { font-family: var(--mono); }
+  .qo-plus {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink2);
+    flex-shrink: 0;
+  }
+  .qo-plus.rose {
+    background: var(--rose-soft);
+    border-color: var(--rose-border);
+    color: var(--rose);
+  }
+
+  /* ===== SCREEN 3: HOT-RELAY TRANSITION ACTIVITY ===== */
+  .relay-screen {
+    flex: 1;
+    background: var(--paper);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 58px 24px 44px;
+  }
+  /* Subtle Swiss architectural grid rails */
+  .relay-grid-bg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, transparent 23px, rgba(23,23,23,0.03) 23px, rgba(23,23,23,0.03) 24px, transparent 24px),
+      linear-gradient(to left, transparent 23px, rgba(23,23,23,0.03) 23px, rgba(23,23,23,0.03) 24px, transparent 24px);
+  }
+  .relay-kicker {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink2);
+    z-index: 2;
+  }
+  .relay-center {
+    width: 100%;
+    z-index: 2;
+  }
+  .relay-card-inner {
+    padding: 24px 20px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .handoff-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .handoff-node {
+    width: 104px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    text-align: center;
+  }
+  .hn-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hn-name.muted { color: var(--ink2); }
+  .hn-role {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .hn-role.suspend {
+    background: var(--sky-soft);
+    color: var(--sky);
+  }
+  .hn-role.target {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+  }
+  .hn-ip {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--ink3);
+  }
+
+  .handoff-bridge {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding-top: 15px;
+    gap: 6px;
+  }
+  .hb-line {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .hb-dash {
+    flex: 1;
+    height: 1.5px;
+    background: repeating-linear-gradient(90deg, var(--crosshair) 0 4px, transparent 4px 8px);
+  }
+  .hb-dash.done {
+    background: var(--ink);
+  }
+  .hb-circle {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink);
+  }
+  .hb-tag {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--ink3);
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+  }
+
+  .steps-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .step-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+  }
+  .step-row.active {
+    background: var(--alabaster);
+    border-color: var(--line);
+  }
+  .step-icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .step-icon.done {
+    background: var(--emerald-soft);
+    color: var(--emerald-text);
+  }
+  .step-icon.running {
+    background: var(--sky-soft);
+    color: var(--sky);
+  }
+  .step-icon.pending {
+    background: var(--paper);
+    border: 1.5px solid var(--line);
+  }
+  .step-label {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+  .step-row.active .step-label {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .step-row.pending-row .step-label {
+    color: var(--ink3);
+  }
+  .step-state {
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .step-state.done { color: var(--emerald-text); }
+  .step-state.running { color: var(--sky); }
+  .step-state.pending { color: var(--ink3); font-weight: 500; }
+
+  .relay-progress-track {
+    width: 100%;
+    height: 3px;
+    border-radius: 99px;
+    background: var(--line-soft);
+    overflow: hidden;
+  }
+  .relay-progress-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: var(--ink);
+  }
+
+  .relay-footer-hint {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--ink3);
+    z-index: 2;
+  }
+
+  /* ===== SCREEN 4: EXACT SAME-IP HARD BLOCK SHEET ===== */
+  .block-sheet {
+    padding: 10px 18px 28px;
+    gap: 14px;
+  }
+  .block-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .block-icon-tile {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    background: var(--rose-soft);
+    border: 1px solid var(--rose-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--rose);
+    flex-shrink: 0;
+  }
+  .block-title {
+    font-family: var(--serif);
+    font-size: 18.5px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.2px;
+  }
+  .block-sub {
+    font-size: 11.5px;
+    color: var(--rose);
+    font-weight: 500;
+    margin-top: 2px;
+  }
+
+  .collision-ip-band {
+    background: var(--rose-soft);
+    border-bottom: 1px solid var(--rose-border);
+    padding: 11px 14px;
+    border-radius: 15px 15px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .cip-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--rose);
+  }
+  .cip-value-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .cip-ip {
+    font-family: var(--mono);
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .collision-pair {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .cp-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .cp-info {
+    flex: 1;
+    min-width: 0;
+  }
+  .cp-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .cp-meta {
+    font-size: 11px;
+    color: var(--ink3);
+    margin-top: 1px;
+  }
+  .cp-link-divider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px;
+  }
+  .cp-link-line {
+    flex: 1;
+    height: 1px;
+    background: var(--rose-border);
+  }
+  .cp-link-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--rose);
+    background: var(--rose-soft);
+    border: 1px solid var(--rose-border);
+    padding: 1.5px 8px;
+    border-radius: 999px;
+  }
+
+  .safe-note-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 12px;
+    background: var(--alabaster);
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    font-size: 11.5px;
+    color: var(--ink2);
+  }
+
+  .btn-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  /* ===== SCREEN 5: HOME PROFILE LIST THREE-STATE CARDS ===== */
+  .home-screen {
+    flex: 1;
+    background: var(--paper);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+  }
+  .home-header {
+    padding: 8px 18px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .home-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .home-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .home-circle-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink);
+  }
+  .home-brand-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .home-brand {
+    font-family: var(--serif);
+    font-size: 27px;
+    font-weight: 700;
+    letter-spacing: -0.6px;
+    color: var(--ink);
+  }
+  .home-count-pill {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink2);
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    padding: 3.5px 9px;
+    border-radius: 999px;
+  }
+  .group-pills {
+    display: flex;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .grp-pill {
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    color: var(--ink2);
+    border: 1px solid var(--line);
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .grp-pill.active {
+    background: var(--cloud);
+    border-color: rgba(23,23,23,0.12);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .grp-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+
+  .profile-list {
+    padding: 10px 16px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .p-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    padding: 10.5px 10px 10.5px 11px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    box-shadow: 0 1px 2px rgba(23,23,23,0.03);
+  }
+  .p-card.running {
+    border-color: var(--emerald-border);
+    background: linear-gradient(180deg, #FFFFFF 0%, #FBFEFC 100%);
+  }
+  .p-card.suspended {
+    border-color: var(--sky-border);
+  }
+  .p-card.focused-static {
+    border-color: #D4D4D0;
+  }
+  .p-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .p-name-row {
+    display: flex;
+    align-items: center;
+    gap: 4.5px;
+    min-width: 0;
+  }
+  .p-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .p-sub {
+    font-size: 10.5px;
+    color: var(--ink3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .p-sub .mono { font-family: var(--mono); font-size: 10.5px; }
+
+  .p-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .mini-cta-ink {
+    height: 29px;
+    padding: 0 11px;
+    border-radius: 9px;
+    background: var(--ink);
+    color: #FFFFFF;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .mini-cta-sky {
+    height: 29px;
+    padding: 0 9px;
+    border-radius: 9px;
+    background: var(--sky-soft);
+    border: 1px solid var(--sky-border);
+    color: var(--sky);
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .mini-cta-ghost {
+    height: 29px;
+    padding: 0 9px;
+    border-radius: 9px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .mini-cta-close {
+    height: 29px;
+    padding: 0 8px;
+    border-radius: 9px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    color: var(--ink2);
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .rotate-pill-btn {
+    height: 29px;
+    padding: 0 7px;
+    border-radius: 9px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    color: var(--ink2);
+    font-size: 10.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+  }
+  .more-dots {
+    width: 18px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink3);
+  }
+  .more-dots.ring {
+    width: 23px;
+    height: 23px;
+    border-radius: 50%;
+    background: var(--sky-soft);
+    border: 1px solid var(--sky-border);
+    color: var(--sky);
+  }
+
+  /* Bottom Floating 2-Tab Glass Dock */
+  .home-dock {
+    position: absolute;
+    bottom: 22px;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    z-index: 25;
+  }
+  .dock-capsule {
+    height: 54px;
+    padding: 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(23,23,23,0.08);
+    box-shadow: 0 10px 28px -10px rgba(23,23,23,0.16);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .dock-tab {
+    height: 44px;
+    padding: 0 22px;
+    border-radius: 999px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--ink2);
+  }
+  .dock-tab.active {
+    background: var(--cloud);
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .dock-fab {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #FFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 10px 24px -8px rgba(23,23,23,0.34);
+  }
+
+  /* ===== 5B: ACTION SHEET COMPARISON (Static Node vs Direct) ===== */
+  .action-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7.5px 10px;
+    border-radius: 12px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+  }
+  .action-row.featured {
+    border-color: var(--sky-border);
+    background: linear-gradient(90deg, rgba(37,99,235,0.04) 0%, #FFFFFF 65%);
+  }
+  .action-row.danger {
+    background: var(--rose-soft);
+    border-color: var(--rose-border);
+  }
+  .ar-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink2);
+    flex-shrink: 0;
+  }
+  .action-row.featured .ar-icon {
+    background: var(--sky-soft);
+    border-color: var(--sky-border);
+    color: var(--sky);
+  }
+  .action-row.danger .ar-icon {
+    background: var(--paper);
+    border-color: var(--rose-border);
+    color: var(--rose);
+  }
+  .ar-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .ar-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .action-row.danger .ar-title { color: var(--rose); }
+  .ar-sub {
+    font-size: 10.5px;
+    color: var(--ink3);
+    margin-top: 1px;
+  }
+  .action-row.danger .ar-sub { color: rgba(225, 29, 72, 0.78); }
+
+  /* Direct Mode comparison strip floating cleanly above sheet in 5B */
+  .direct-compare-card {
+    position: absolute;
+    top: 152px;
+    left: 16px;
+    right: 16px;
+    background: #FFFFFF;
+    border: 1px solid #DFDFDA;
+    border-radius: 16px;
+    padding: 12px 13px;
+    box-shadow: 0 12px 28px -10px rgba(23,23,23,0.22);
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .dcc-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .dcc-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .dcc-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .dcc-item {
+    font-size: 10.5px;
+    color: var(--ink2);
+    background: var(--alabaster);
+    border: 1px solid var(--line);
+    padding: 3px 8px;
+    border-radius: 7px;
+  }
+  .dcc-item.omitted {
+    color: var(--ink3);
+    border-style: dashed;
+    text-decoration: line-through;
+  }
+
+  /* Inline rule note pill in 5A */
+  .home-rule-strip {
+    margin: 10px 16px 0;
+    padding: 9px 11px;
+    border-radius: 12px;
+    background: var(--warm-sand);
+    border: 1px solid #EAE6DE;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--ink2);
+  }
+  .hrs-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+  }
+</style>
+</head>
+<body>
+
+<!-- BOARD 0: 3x2 FULL OVERVIEW GALLERY (ALL 5 SCREENS = 6 FRAMES) -->
+<div id="board-0" class="board gallery-3x2"></div>
+
+<!-- BOARD 1: SCREEN 1 BEFORE/AFTER + TOOLBAR UPGRADE (3 PHONES) -->
+<div id="board-1" class="board triple"></div>
+
+<!-- BOARD 2: SCREEN 2 SOLO (MULTI-CONTAINER SWITCHER SHEET) -->
+<div id="board-2" class="board solo"></div>
+
+<!-- BOARD 3: SCREEN 3 SOLO (HOT-RELAY TRANSITION PAGE) -->
+<div id="board-3" class="board solo"></div>
+
+<!-- BOARD 4: SCREEN 4 SOLO (EXACT SAME-IP HARD BLOCK SHEET) -->
+<div id="board-4" class="board solo"></div>
+
+<!-- BOARD 5: SCREEN 5 DUAL (HOME THREE-STATE CARDS + ACTION SHEET DIFF) -->
+<div id="board-5" class="board dual"></div>
+
+<!-- BOARD 6: ANIMATION STORYBOARD (3-STEP HOT-RELAY TRANSITION) -->
+<div id="board-6" class="board triple"></div>
+
+<script>
+// ===== CRISP SVG FLAGS & ICONS =====
+const FLAGS = {
+  US: `<svg width="24" height="17" viewBox="0 0 24 17" style="border-radius:2.5px;border:0.5px solid rgba(0,0,0,0.08)">
+    <rect width="24" height="17" fill="#FFFFFF"/>
+    <g fill="#C9333E">
+      <rect y="0" width="24" height="1.35"/><rect y="2.62" width="24" height="1.35"/>
+      <rect y="5.24" width="24" height="1.35"/><rect y="7.86" width="24" height="1.35"/>
+      <rect y="10.48" width="24" height="1.35"/><rect y="13.1" width="24" height="1.35"/>
+      <rect y="15.65" width="24" height="1.35"/>
+    </g>
+    <rect width="10.2" height="9.2" fill="#23427A"/>
+    <g fill="#FFFFFF">
+      <circle cx="2" cy="2" r="0.6"/><circle cx="4.2" cy="2" r="0.6"/><circle cx="6.4" cy="2" r="0.6"/><circle cx="8.6" cy="2" r="0.6"/>
+      <circle cx="3.1" cy="3.6" r="0.6"/><circle cx="5.3" cy="3.6" r="0.6"/><circle cx="7.5" cy="3.6" r="0.6"/>
+      <circle cx="2" cy="5.2" r="0.6"/><circle cx="4.2" cy="5.2" r="0.6"/><circle cx="6.4" cy="5.2" r="0.6"/><circle cx="8.6" cy="5.2" r="0.6"/>
+      <circle cx="3.1" cy="6.8" r="0.6"/><circle cx="5.3" cy="6.8" r="0.6"/><circle cx="7.5" cy="6.8" r="0.6"/>
+    </g>
+  </svg>`,
+  GB: `<svg width="24" height="17" viewBox="0 0 24 17" style="border-radius:2.5px;border:0.5px solid rgba(0,0,0,0.08)">
+    <rect width="24" height="17" fill="#1D3D7A"/>
+    <path d="M0,0 L24,17 M24,0 L0,17" stroke="#FFFFFF" stroke-width="3.2"/>
+    <path d="M0,0 L24,17 M24,0 L0,17" stroke="#C82834" stroke-width="1.3"/>
+    <path d="M12,0 V17 M0,8.5 H24" stroke="#FFFFFF" stroke-width="4.4"/>
+    <path d="M12,0 V17 M0,8.5 H24" stroke="#C82834" stroke-width="2.4"/>
+  </svg>`,
+  JP: `<svg width="24" height="17" viewBox="0 0 24 17" style="border-radius:2.5px;border:0.5px solid rgba(0,0,0,0.10)">
+    <rect width="24" height="17" fill="#FFFFFF"/>
+    <circle cx="12" cy="8.5" r="4.5" fill="#C92434"/>
+  </svg>`,
+  DE: `<svg width="24" height="17" viewBox="0 0 24 17" style="border-radius:2.5px;border:0.5px solid rgba(0,0,0,0.08)">
+    <rect width="24" height="5.67" y="0" fill="#1D1D1F"/>
+    <rect width="24" height="5.67" y="5.67" fill="#D1242F"/>
+    <rect width="24" height="5.67" y="11.33" fill="#F2C335"/>
+  </svg>`,
+  DIRECT: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#525252" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/>
+    <path d="M3.6 9h16.8M3.6 15h16.8"/>
+    <path d="M12 3a14 14 0 0 1 3.5 9 14 14 0 0 1-3.5 9 14 14 0 0 1-3.5-9A14 14 0 0 1 12 3z"/>
+  </svg>`
+};
+
+const ICON = {
+  close: (s=15) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>`,
+  lock: (s=13) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+  refresh: (s=16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`,
+  sync: (s=15) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>`,
+  back: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>`,
+  forward: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>`,
+  more: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`,
+  layers: (s=20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 21 8 12 13 3 8 12 3"/><polyline points="3 12.5 12 17.5 21 12.5"/><polyline points="3 17 12 22 21 17"/></svg>`,
+  chevronRight: (s=15) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>`,
+  history: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>`,
+  bookmark: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg>`,
+  key: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="14.5" r="4"/><path d="M10.8 11.7L20 3"/><path d="M16 7l2.5 2.5"/><path d="M18.5 4.5L21 7"/></svg>`,
+  cookie: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"/><circle cx="8.5" cy="10.5" r="1" fill="currentColor"/><circle cx="10.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/></svg>`,
+  star: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/></svg>`,
+  radar: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><path d="M12 12l5.5-5.5"/></svg>`,
+  home: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9.5 20v-6h5v6"/></svg>`,
+  power: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>`,
+  search: (s=15) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
+  plus: (s=15) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  check: (s=13) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  spinner: (s=14) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.55"/></svg>`,
+  arrowRight: (s=14) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>`,
+  shieldAlert: (s=20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8.5" x2="12" y2="12.5"/><circle cx="12" cy="16" r="0.8" fill="currentColor"/></svg>`,
+  batchAdd: (s=16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="14" height="14" rx="2.5"/><path d="M3 8v11a2 2 0 0 0 2 2h11"/><path d="M14 7v6M11 10h6"/></svg>`,
+  pulse: (s=17) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 12 7 12 10 5 14 19 17 12 21 12"/></svg>`,
+  edit: (s=16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  swapNode: (s=16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>`,
+  network: (s=16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>`,
+  copy: (s=16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  trash: (s=16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
+  gear: (s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  userCircle: (s=22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="9.5" r="3.2"/><path d="M6.5 19.2a6.5 6.5 0 0 1 11 0"/></svg>`
+};
+
+function statusBar(time='6:17') {
+  return `<div class="status-bar">
+    <span class="sb-time">${time}</span>
+    <span class="sb-cam"></span>
+    <div class="sb-icons">
+      <span class="sb-vpn">VPN</span>
+      <span>5G</span>
+      <svg width="16" height="10" viewBox="0 0 18 11" fill="none"><rect x="0.7" y="1" width="14" height="9" rx="2" stroke="#171717" stroke-width="1.2"/><rect x="2.2" y="2.5" width="11" height="6" rx="1" fill="#10B981"/><rect x="15.5" y="3.5" width="1.8" height="4" rx="0.7" fill="#171717"/></svg>
+      <span>100%</span>
+    </div>
+  </div>`;
+}
+
+function flagBadge(code, {size='', dot='', ring=false, muted=false}={}) {
+  const cls = ['flag-badge', size, ring ? 'active-ring' : '', muted ? 'muted' : ''].filter(Boolean).join(' ');
+  const dotHtml = dot ? `<span class="flag-status-dot ${dot}"></span>` : '';
+  return `<div class="${cls}">${FLAGS[code] || FLAGS.DIRECT}${dotHtml}</div>`;
+}
+
+function crosshair(content, {cardClass='', roseTicks=false}={}) {
+  const tc = roseTicks ? ' rose' : '';
+  return `<div class="crosshair-wrap">
+    <span class="ch-tick ch-tl${tc}"></span>
+    <span class="ch-tick ch-tr${tc}"></span>
+    <span class="ch-tick ch-bl${tc}"></span>
+    <span class="ch-tick ch-br${tc}"></span>
+    <div class="swiss-card ${cardClass}">${content}</div>
+  </div>`;
+}
+
+function youtubeBackdrop() {
+  return `<div class="yt-backdrop">
+    <div class="yt-topbar">
+      <div class="yt-logo">
+        <svg width="24" height="17" viewBox="0 0 24 17"><rect width="24" height="17" rx="4" fill="#DC2626"/><polygon points="9.5,5 16.5,8.5 9.5,12" fill="#FFF"/></svg>
+        <span>YouTube</span>
+      </div>
+      <div class="yt-actions">${ICON.search(18)}${ICON.gear(18)}</div>
+    </div>
+    <div class="yt-signin-row">${ICON.userCircle(22)}<span>Sign in</span></div>
+    <div class="yt-feed">
+      <div class="yt-video-card">
+        <div class="yt-thumb">
+          <svg width="86" height="86" viewBox="0 0 96 96" fill="none">
+            <rect x="22" y="20" width="52" height="64" rx="26" fill="#C4CDD5"/>
+            <rect x="30" y="34" width="36" height="50" rx="18" fill="#8B9AA8"/>
+            <circle cx="78" cy="24" r="3" fill="#94A3B8"/>
+            <circle cx="16" cy="40" r="2.5" fill="#CBD5E1"/>
+            <rect x="74" y="54" width="5" height="5" rx="1" transform="rotate(25 74 54)" fill="#F87171" opacity="0.65"/>
+          </svg>
+          <span class="yt-thumb-pill">12:48</span>
+        </div>
+        <div class="yt-meta">
+          <div class="yt-avatar"></div>
+          <div class="yt-lines">
+            <div class="yt-line-title">Quiet Minimal Workspace Tour · Tokyo 2026</div>
+            <div class="yt-line-sub">Atelier Journal · 184K views · 2 days ago</div>
+          </div>
+        </div>
+      </div>
+      <div class="yt-video-card">
+        <div class="yt-thumb" style="height:170px;">
+          <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+            <circle cx="32" cy="32" r="22" stroke="#CBD5E1" stroke-width="2" stroke-dasharray="4 4"/>
+            <polygon points="27,22 43,32 27,42" fill="#94A3B8"/>
+          </svg>
+          <span class="yt-thumb-pill">08:15</span>
+        </div>
+        <div class="yt-meta">
+          <div class="yt-avatar"></div>
+          <div class="yt-lines">
+            <div class="yt-line-title">Swiss Grid Design in Mobile Interfaces</div>
+            <div class="yt-line-sub">Editorial Lab · 92K views · 5 days ago</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ===== PHONE 0 (OLD): CURRENT SCREENSHOT RESTORATION FOR BEFORE/AFTER =====
+function renderPhoneOldShield() {
+  return `<div class="phone">
+    ${statusBar('6:17')}
+    ${youtubeBackdrop()}
+    <div class="scrim"></div>
+    <div class="bottom-sheet" style="gap:12px;">
+      <div class="sheet-handle"></div>
+      <div class="shield-header">
+        ${flagBadge('US', {dot:'emerald'})}
+        <div class="shield-title-col">
+          <div class="shield-name">Sony-XQ-EC72-48</div>
+          <div class="shield-sub">零JS纯净 · 独立进程</div>
+        </div>
+        <div class="close-circle">${ICON.close(14)}</div>
+      </div>
+      ${crosshair(`<div class="telemetry-body">
+        <div class="tele-ip-row">
+          <span class="tele-ip">198.200.49.129</span>
+          <span class="tele-lat">802ms</span>
+        </div>
+        <div class="tele-geo">US · San Jose · 动态住宅</div>
+        <div class="tele-traffic-row">
+          <span class="tele-bytes">↑ 88.5KB &nbsp; ↓ 944.6KB</span>
+          <span class="tele-ks">熔断保护中</span>
+        </div>
+        <div class="old-rotate-danger-ring">
+          <div class="btn-primary">${ICON.sync(15)}<span>一键换 IP 并刷新</span></div>
+        </div>
+        <div style="display:flex;justify-content:center;">
+          <span class="pain-tag">▲ 运行期换IP易触发会话风控</span>
+        </div>
+      </div>`)}
+      <div class="fp-strip">
+        <span>XQ-EC72 · Android 14 · Los_Angeles</span>
+        <span style="color:var(--ink3);display:flex;">${ICON.chevronRight(15)}</span>
+      </div>
+      <div class="action-grid-2x4">
+        <div class="grid-tile">${ICON.history(18)}<span>历史</span></div>
+        <div class="grid-tile">${ICON.bookmark(18)}<span>书签</span></div>
+        <div class="grid-tile">${ICON.key(18)}<span>密码</span></div>
+        <div class="grid-tile">${ICON.cookie(18)}<span>Cookie</span></div>
+        <div class="grid-tile">${ICON.star(18)}<span>收藏</span></div>
+        <div class="grid-tile">${ICON.radar(18)}<span>检测站</span></div>
+        <div class="grid-tile">${ICON.home(18)}<span>起始页</span></div>
+        <div class="grid-tile danger">${ICON.power(18)}<span>关闭</span></div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>`;
+}
+
+// ===== PHONE 1A: BROWSER BOTTOM BAR CENTER UPGRADE =====
+function renderPhone1A({showCallout=true}={}) {
+  return `<div class="phone">
+    ${statusBar('6:17')}
+    ${youtubeBackdrop()}
+    ${showCallout ? `<div class="upgrade-callout">
+      <div class="uc-left">
+        <div class="uc-title"><span class="diamond sm ink"></span>底栏中位升级</div>
+        <div class="uc-sub">点击直达多开工作台</div>
+      </div>
+      <div class="uc-diff">
+        <span class="uc-old">⇄ 换IP</span>
+        <span style="color:var(--ink3);">→</span>
+        <span class="uc-new">叠层 · 3</span>
+      </div>
+    </div>` : ''}
+    <div class="browser-chrome">
+      <div class="address-capsule">
+        <div class="shield-pill">
+          <span style="display:flex;transform:scale(0.68);margin:-3px -4px;">${FLAGS.US}</span>
+          <span>US</span>
+        </div>
+        <div class="address-domain">
+          <span style="color:var(--ink3);display:flex;">${ICON.lock(12)}</span>
+          <span>m.youtube.com</span>
+        </div>
+        <div class="reload-btn">${ICON.refresh(16)}</div>
+      </div>
+      <div class="toolbar-5key">
+        <div class="tb-btn">${ICON.back(18)}</div>
+        <div class="tb-btn disabled">${ICON.forward(18)}</div>
+        <div class="tb-btn highlight-ring">
+          <div class="container-icon-wrap">
+            ${ICON.layers(20)}
+            <span class="container-count-badge">3</span>
+          </div>
+        </div>
+        <div class="tb-btn">
+          <div class="tab-count-box">3</div>
+        </div>
+        <div class="tb-btn">${ICON.more(18)}</div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>`;
+}
+
+// ===== PHONE 1B: STREAMLINED ENVIRONMENT SHIELD DRAWER =====
+function renderPhone1B() {
+  return `<div class="phone">
+    ${statusBar('6:17')}
+    ${youtubeBackdrop()}
+    <div class="scrim"></div>
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="shield-header">
+        ${flagBadge('US', {dot:'emerald'})}
+        <div class="shield-title-col">
+          <div class="shield-name">Sony-XQ-EC72-48</div>
+          <div class="shield-sub">零JS纯净 · 独立进程</div>
+        </div>
+        <div class="close-circle">${ICON.close(14)}</div>
+      </div>
+
+      ${crosshair(`<div class="telemetry-body">
+        <div class="tele-ip-row">
+          <span class="tele-ip">198.200.49.129</span>
+          <span class="tele-lat">186ms</span>
+        </div>
+        <div class="tele-geo">US · San Jose · 动态住宅</div>
+        <div class="tele-traffic-row">
+          <span class="tele-bytes">↑ 88.5KB &nbsp; ↓ 944.6KB</span>
+          <span class="tele-ks">熔断保护中</span>
+        </div>
+        <div class="lock-hint-strip">
+          <div class="lock-hint-left">
+            <span style="color:var(--ink3);display:flex;">${ICON.lock(12)}</span>
+            <span>IP锁定中 · 关闭后可换</span>
+          </div>
+          <span class="lock-hint-tag">已锁定</span>
+        </div>
+        <div class="btn-primary">
+          ${ICON.layers(16)}
+          <span>切换容器 · 已开 <span style="font-family:var(--mono);">3</span></span>
+        </div>
+      </div>`)}
+
+      <div class="fp-strip">
+        <span>XQ-EC72 · Android 14 · Los_Angeles</span>
+        <span style="color:var(--ink3);display:flex;">${ICON.chevronRight(15)}</span>
+      </div>
+
+      <div class="action-grid-2x4">
+        <div class="grid-tile">${ICON.history(18)}<span>历史</span></div>
+        <div class="grid-tile">${ICON.bookmark(18)}<span>书签</span></div>
+        <div class="grid-tile">${ICON.key(18)}<span>密码</span></div>
+        <div class="grid-tile">${ICON.cookie(18)}<span>Cookie</span></div>
+        <div class="grid-tile">${ICON.star(18)}<span>收藏</span></div>
+        <div class="grid-tile">${ICON.radar(18)}<span>检测站</span></div>
+        <div class="grid-tile">${ICON.home(18)}<span>起始页</span></div>
+        <div class="grid-tile danger">${ICON.power(18)}<span>关闭容器</span></div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>`;
+}
+
+// ===== PHONE 2: IN-BROWSER MULTI-CONTAINER SWITCHER SHEET =====
+function renderPhone2() {
+  return `<div class="phone">
+    ${statusBar('6:18')}
+    ${youtubeBackdrop()}
+    <div class="scrim"></div>
+    <div class="bottom-sheet switcher-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-top-bar">
+        <div>
+          <div class="sheet-serif-title">多开工作台</div>
+          <div class="sheet-subtitle">独立进程 · 隔离热切</div>
+        </div>
+        <div class="sheet-right-controls">
+          <span class="chip amber"><span class="diamond sm amber"></span>同C段</span>
+          <div class="close-circle">${ICON.close(14)}</div>
+        </div>
+      </div>
+
+      <div class="hairline-cross"></div>
+
+      <!-- Workspace Active Section -->
+      <div class="sec-row">
+        <span class="sec-label">已开容器 <span style="font-family:var(--mono);color:var(--ink2);">3</span></span>
+        <span class="sec-meta">点卡片热切</span>
+      </div>
+
+      <div class="ws-list">
+        <!-- Active Container -->
+        <div class="ws-card active-card">
+          ${flagBadge('US', {size:'md', dot:'emerald'})}
+          <div class="ws-info">
+            <div class="ws-name-row">
+              <span class="ws-name">Sony-XQ-EC72-48</span>
+              <span class="chip emerald"><span class="diamond sm emerald"></span>使用中</span>
+            </div>
+            <div class="ws-meta-row">
+              <span class="ws-ip">198.200.49.129</span>
+              <span style="color:var(--line);">|</span>
+              <span class="ws-tabs">3 标签</span>
+            </div>
+          </div>
+          <span style="color:var(--emerald-text);display:flex;padding-right:4px;">${ICON.check(15)}</span>
+        </div>
+
+        <!-- Suspended Container 1 with /24 C-subnet amber micro-badge -->
+        <div class="ws-card warn-card">
+          ${flagBadge('US', {size:'md', dot:'sky'})}
+          <div class="ws-info">
+            <div class="ws-name-row">
+              <span class="ws-name">美区-TikTok-01</span>
+              <span class="chip sky"><span class="diamond sm sky"></span>已挂起</span>
+              <span class="chip amber">同C段</span>
+            </div>
+            <div class="ws-meta-row">
+              <span class="ws-ip">198.200.49.204</span>
+              <span style="color:var(--line);">|</span>
+              <span class="ws-tabs">2 标签</span>
+            </div>
+          </div>
+          <div class="ws-close-btn" title="彻底关闭">${ICON.power(14)}</div>
+        </div>
+
+        <!-- Suspended Container 2 -->
+        <div class="ws-card">
+          ${flagBadge('GB', {size:'md', dot:'sky'})}
+          <div class="ws-info">
+            <div class="ws-name-row">
+              <span class="ws-name">英区-Amazon-04</span>
+              <span class="chip sky"><span class="diamond sm sky"></span>已挂起</span>
+            </div>
+            <div class="ws-meta-row">
+              <span class="ws-ip">45.132.18.92</span>
+              <span style="color:var(--line);">|</span>
+              <span class="ws-tabs">4 标签</span>
+            </div>
+          </div>
+          <div class="ws-close-btn" title="彻底关闭">${ICON.power(14)}</div>
+        </div>
+      </div>
+
+      <div class="hatch-divider"></div>
+
+      <!-- Quick Open Section -->
+      <div class="sec-row">
+        <span class="sec-label">快速新开</span>
+        <span class="sec-meta">点击预检加入</span>
+      </div>
+
+      <div class="search-box">
+        ${ICON.search(14)}
+        <span>搜索容器或国家</span>
+      </div>
+
+      <div class="quick-open-card">
+        <!-- Collision IP row -->
+        <div class="qo-row collision-row">
+          ${flagBadge('GB', {size:'sm', dot:'rose'})}
+          <div class="qo-info">
+            <div class="qo-name-row">
+              <span class="qo-name">英区-Shop-09</span>
+              <span class="chip rose">同IP</span>
+            </div>
+            <div class="qo-sub"><span>静态节点</span><span>·</span><span class="mono">45.132.18.92</span></div>
+          </div>
+          <div class="qo-plus rose">${ICON.plus(13)}</div>
+        </div>
+        <!-- Normal Dynamic Residential -->
+        <div class="qo-row">
+          ${flagBadge('JP', {size:'sm'})}
+          <div class="qo-info">
+            <div class="qo-name-row">
+              <span class="qo-name">日区-Shopee-02</span>
+            </div>
+            <div class="qo-sub"><span>动态住宅</span><span>·</span><span class="mono">103.84.211.15</span></div>
+          </div>
+          <div class="qo-plus">${ICON.plus(13)}</div>
+        </div>
+        <!-- Normal Dynamic Residential 2 -->
+        <div class="qo-row">
+          ${flagBadge('DE', {size:'sm'})}
+          <div class="qo-info">
+            <div class="qo-name-row">
+              <span class="qo-name">德区-Ads-07</span>
+            </div>
+            <div class="qo-sub"><span>动态住宅</span><span>·</span><span class="mono">185.220.14.66</span></div>
+          </div>
+          <div class="qo-plus">${ICON.plus(13)}</div>
+        </div>
+        <!-- Direct Connection -->
+        <div class="qo-row">
+          ${flagBadge('DIRECT', {size:'sm'})}
+          <div class="qo-info">
+            <div class="qo-name-row">
+              <span class="qo-name">本机测试-01</span>
+            </div>
+            <div class="qo-sub"><span>直连</span><span>·</span><span>本机出口</span></div>
+          </div>
+          <div class="qo-plus">${ICON.plus(13)}</div>
+        </div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>`;
+}
+
+// ===== PHONE 3: HOT-RELAY TRANSITION ACTIVITY (step = 1 | 2 | 3) =====
+function renderPhone3(step=2) {
+  const stepStates = [
+    { label: '预检目标代理与IP', doneText: '已通过', runText: '检测中', waitText: '待执行' },
+    { label: '保存会话并清场子进程', doneText: '已清场', runText: '执行中', waitText: '待执行' },
+    { label: '启动独立指纹引擎', doneText: '已就绪', runText: '拉起中', waitText: '待执行' },
+  ];
+  const progressMap = { 1: 30, 2: 66, 3: 94 };
+  const hintMap = {
+    1: '预检防关联 · 约 2 秒',
+    2: '隔离切换中 · 约 2 秒',
+    3: '即将进入目标容器'
+  };
+
+  const rowsHtml = stepStates.map((st, idx) => {
+    const n = idx + 1;
+    let cls = 'step-row';
+    let iconCls = 'pending';
+    let iconSvg = '<span style="width:5px;height:5px;border-radius:50%;background:#D4D4D4;"></span>';
+    let stateCls = 'pending';
+    let stateTxt = st.waitText;
+
+    if (n < step) {
+      iconCls = 'done';
+      iconSvg = ICON.check(12);
+      stateCls = 'done';
+      stateTxt = st.doneText;
+    } else if (n === step) {
+      cls += ' active';
+      iconCls = 'running';
+      iconSvg = ICON.spinner(13);
+      stateCls = 'running';
+      stateTxt = st.runText;
+    } else {
+      cls += ' pending-row';
+    }
+    return `<div class="${cls}">
+      <div class="step-icon ${iconCls}">${iconSvg}</div>
+      <span class="step-label">${st.label}</span>
+      <span class="step-state ${stateCls}">${stateTxt}</span>
+    </div>`;
+  }).join('');
+
+  return `<div class="phone">
+    ${statusBar('6:18')}
+    <div class="relay-screen">
+      <div class="relay-grid-bg"></div>
+      <div class="relay-kicker">
+        <span class="diamond sm ink"></span>
+        <span>独立进程热接力</span>
+      </div>
+
+      <div class="relay-center">
+        ${crosshair(`<div class="relay-card-inner">
+          <div class="handoff-row">
+            <div class="handoff-node">
+              ${flagBadge('US', {size:'lg', dot:'sky', muted: step >= 2})}
+              <div class="hn-name ${step >= 2 ? 'muted' : ''}">Sony-XQ-EC72-48</div>
+              <span class="hn-role suspend">${step >= 2 ? '已挂起' : '挂起中'}</span>
+              <span class="hn-ip">198.200.49.129</span>
+            </div>
+
+            <div class="handoff-bridge">
+              <div class="hb-line">
+                <span class="hb-dash ${step >= 2 ? 'done' : ''}"></span>
+                <span class="hb-circle">${ICON.arrowRight(13)}</span>
+                <span class="hb-dash ${step >= 3 ? 'done' : ''}"></span>
+              </div>
+              <span class="hb-tag">STEP ${step}/3</span>
+            </div>
+
+            <div class="handoff-node">
+              ${flagBadge('GB', {size:'lg', dot:'emerald', ring: step >= 2})}
+              <div class="hn-name">英区-Amazon-04</div>
+              <span class="hn-role target">目标容器</span>
+              <span class="hn-ip">45.132.18.92</span>
+            </div>
+          </div>
+
+          <div style="height:1px;background:var(--line-soft);"></div>
+
+          <div class="steps-list">
+            ${rowsHtml}
+          </div>
+
+          <div class="relay-progress-track">
+            <div class="relay-progress-fill" style="width:${progressMap[step]}%;"></div>
+          </div>
+        </div>`, {cardClass:''})}
+      </div>
+
+      <div class="relay-footer-hint">
+        <span class="diamond sm muted"></span>
+        <span>${hintMap[step]}</span>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>`;
+}
+
+// ===== PHONE 4: EXACT SAME-IP HARD BLOCK BOTTOM SHEET =====
+function renderPhone4() {
+  return `<div class="phone">
+    ${statusBar('6:18')}
+    <!-- Dimmed Switcher Context Behind -->
+    <div style="flex:1;background:#DEDEDB;padding:24px 0 0;display:flex;flex-direction:column;">
+      <div style="flex:1;background:#FFFFFF;border-radius:26px 26px 0 0;padding:12px 18px;display:flex;flex-direction:column;gap:10px;opacity:0.86;">
+        <div class="sheet-handle"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <div style="font-family:var(--serif);font-size:18px;font-weight:700;color:var(--ink);">多开工作台</div>
+            <div style="font-size:11px;color:var(--ink3);">独立进程 · 隔离热切</div>
+          </div>
+          <span class="chip amber">同C段</span>
+        </div>
+        <div class="ws-card active-card">
+          ${flagBadge('US', {size:'md', dot:'emerald'})}
+          <div class="ws-info">
+            <div class="ws-name-row"><span class="ws-name">Sony-XQ-EC72-48</span><span class="chip emerald">使用中</span></div>
+            <div class="ws-meta-row"><span class="ws-ip">198.200.49.129</span><span class="ws-tabs">· 3 标签</span></div>
+          </div>
+        </div>
+        <div class="ws-card">
+          ${flagBadge('GB', {size:'md', dot:'sky'})}
+          <div class="ws-info">
+            <div class="ws-name-row"><span class="ws-name">英区-Amazon-04</span><span class="chip sky">已挂起</span></div>
+            <div class="ws-meta-row"><span class="ws-ip">45.132.18.92</span><span class="ws-tabs">· 4 标签</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="scrim" style="background:rgba(23,23,23,0.42);"></div>
+
+    <div class="bottom-sheet block-sheet">
+      <div class="sheet-handle"></div>
+      <div class="block-header">
+        <div class="block-icon-tile">${ICON.shieldAlert(21)}</div>
+        <div style="flex:1;min-width:0;">
+          <div class="block-title">拦截同 IP 关联</div>
+          <div class="block-sub">与工作台容器出口一致</div>
+        </div>
+        <span class="chip rose">强阻断</span>
+      </div>
+
+      ${crosshair(`
+        <div class="collision-ip-band">
+          <span class="cip-label"><span class="diamond sm rose"></span>碰撞出口 IP</span>
+          <div class="cip-value-group">
+            <span class="cip-ip">45.132.18.92</span>
+            <span class="chip neutral mono" style="padding:1.5px 6px;font-size:10px;">GB</span>
+          </div>
+        </div>
+        <div class="collision-pair">
+          <div class="cp-row">
+            ${flagBadge('GB', {size:'sm'})}
+            <div class="cp-info">
+              <div class="cp-name">英区-Shop-09</div>
+              <div class="cp-meta">静态节点 · 准备开启</div>
+            </div>
+            <span class="chip neutral">拟开启</span>
+          </div>
+
+          <div class="cp-link-divider">
+            <span class="cp-link-line"></span>
+            <span class="cp-link-pill">出口 IP 完全一致</span>
+            <span class="cp-link-line"></span>
+          </div>
+
+          <div class="cp-row">
+            ${flagBadge('GB', {size:'sm', dot:'sky'})}
+            <div class="cp-info">
+              <div class="cp-name">英区-Amazon-04</div>
+              <div class="cp-meta">已挂起 · 4 标签</div>
+            </div>
+            <span class="chip sky"><span class="diamond sm sky"></span>已挂起</span>
+          </div>
+        </div>
+      `, {cardClass:'rose-border', roseTicks:true})}
+
+      <div class="safe-note-row">
+        <span class="diamond sm emerald"></span>
+        <span>当前容器运行不受影响</span>
+      </div>
+
+      <div class="btn-stack">
+        <div class="btn-primary">
+          <span>关闭冲突容器并切换</span>
+        </div>
+        <div class="btn-secondary">
+          <span>返回当前容器</span>
+        </div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>`;
+}
+
+// ===== PHONE 5A: HOME PROFILE LIST THREE-STATE CARDS =====
+function renderPhone5A({highlightStaticMore=false}={}) {
+  return `<div class="phone">
+    ${statusBar('6:19')}
+    <div class="home-screen">
+      <div class="home-header">
+        <div class="home-top-row">
+          <div class="home-status-pill">
+            <span class="diamond sm emerald"></span>
+            <span>1 运行中 · 2 挂起</span>
+          </div>
+          <div class="home-circle-btn">${ICON.batchAdd(16)}</div>
+        </div>
+
+        <div class="home-brand-row">
+          <span class="home-brand">PhoneBrowser</span>
+          <span class="home-count-pill">8 环境</span>
+        </div>
+
+        <div class="search-box">
+          ${ICON.search(14)}
+          <span>搜索环境、国家或设备</span>
+        </div>
+
+        <div class="group-pills">
+          <span class="grp-pill active">全部<span class="grp-dot"></span></span>
+          <span class="grp-pill">社媒矩阵</span>
+          <span class="grp-pill">跨境电商</span>
+          <span class="grp-pill">默认分组</span>
+        </div>
+      </div>
+
+      <div class="hatch-divider"></div>
+
+      <div class="profile-list">
+        <!-- Card 1: Running (No rotate button, primary CTA: 进入) -->
+        <div class="p-card running">
+          ${flagBadge('US', {size:'sm', dot:'emerald'})}
+          <div class="p-info">
+            <div class="p-name-row">
+              <span class="p-name">Sony-XQ-EC72-48</span>
+              <span class="chip emerald"><span class="diamond sm emerald"></span>运行中</span>
+            </div>
+            <div class="p-sub">动态住宅 · <span class="mono">198.200.49.129</span></div>
+          </div>
+          <div class="p-actions">
+            <span class="mini-cta-ink">进入</span>
+            <span class="more-dots">${ICON.more(14)}</span>
+          </div>
+        </div>
+
+        <!-- Card 2: Suspended (No rotate button, quick 切入 + secondary 关闭) -->
+        <div class="p-card suspended">
+          ${flagBadge('US', {size:'sm', dot:'sky'})}
+          <div class="p-info">
+            <div class="p-name-row">
+              <span class="p-name">美区-TikTok-01</span>
+              <span class="chip sky"><span class="diamond sm sky"></span>已挂起</span>
+            </div>
+            <div class="p-sub"><span class="mono">2 标签</span> · <span class="mono">198.200.49.204</span></div>
+          </div>
+          <div class="p-actions">
+            <span class="mini-cta-close">关闭</span>
+            <span class="mini-cta-sky">切入</span>
+          </div>
+        </div>
+
+        <!-- Card 3: Closed · Dynamic Residential (Rotate IP capsule + 打开) -->
+        <div class="p-card">
+          ${flagBadge('JP', {size:'sm'})}
+          <div class="p-info">
+            <div class="p-name-row">
+              <span class="p-name">日区-Shopee-02</span>
+              <span class="chip neutral" style="padding:2px 5.5px;font-size:10px;">已关闭</span>
+            </div>
+            <div class="p-sub">动态住宅 · <span class="mono">103.84.211.15</span></div>
+          </div>
+          <div class="p-actions">
+            <span class="rotate-pill-btn">${ICON.sync(11.5)}<span>换IP</span></span>
+            <span class="mini-cta-ghost">打开</span>
+            <span class="more-dots">${ICON.more(14)}</span>
+          </div>
+        </div>
+
+        <!-- Card 4: Closed · Static Node (NO rotate icon; ⋯ sheet offers 更换代理节点) -->
+        <div class="p-card focused-static">
+          ${flagBadge('GB', {size:'sm'})}
+          <div class="p-info">
+            <div class="p-name-row">
+              <span class="p-name">英区-Shop-09</span>
+              <span class="chip neutral" style="padding:2px 5.5px;font-size:10px;">已关闭</span>
+            </div>
+            <div class="p-sub">静态节点 · <span class="mono">45.132.18.92</span></div>
+          </div>
+          <div class="p-actions">
+            <span class="mini-cta-ghost">打开</span>
+            <span class="more-dots ${highlightStaticMore ? 'ring' : ''}">${ICON.more(14)}</span>
+          </div>
+        </div>
+
+        <!-- Card 5: Closed · Direct (NO rotate icon; no swap in action sheet) -->
+        <div class="p-card">
+          ${flagBadge('DIRECT', {size:'sm'})}
+          <div class="p-info">
+            <div class="p-name-row">
+              <span class="p-name">本机测试-01</span>
+              <span class="chip neutral" style="padding:2px 5.5px;font-size:10px;">已关闭</span>
+            </div>
+            <div class="p-sub">直连 · 本机出口</div>
+          </div>
+          <div class="p-actions">
+            <span class="mini-cta-ghost">打开</span>
+            <span class="more-dots">${ICON.more(14)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="home-rule-strip">
+        <span class="hrs-left"><span class="diamond sm ink"></span>关闭态仅动态代理显示换 IP</span>
+        <span style="color:var(--ink3);font-size:10.5px;">静态进「⋯」换节点</span>
+      </div>
+
+      <div class="home-dock">
+        <div class="dock-capsule">
+          <div class="dock-tab active">${ICON.layers(17)}<span>环境 ·</span></div>
+          <div class="dock-tab">${ICON.pulse(17)}<span>监控</span></div>
+        </div>
+        <div class="dock-fab">${ICON.plus(22)}</div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>`;
+}
+
+// ===== PHONE 5B: STATIC NODE vs DIRECT ACTION SHEET COMPARISON =====
+function renderPhone5B() {
+  return `<div class="phone">
+    ${statusBar('6:19')}
+    <div class="home-screen" style="opacity:0.42;">
+      <div class="home-header">
+        <div class="home-top-row">
+          <div class="home-status-pill"><span class="diamond sm emerald"></span><span>1 运行中 · 2 挂起</span></div>
+          <div class="home-circle-btn">${ICON.batchAdd(16)}</div>
+        </div>
+        <div class="home-brand-row">
+          <span class="home-brand">PhoneBrowser</span>
+          <span class="home-count-pill">8 环境</span>
+        </div>
+      </div>
+    </div>
+    <div class="scrim" style="background:rgba(23,23,23,0.34);"></div>
+
+    <!-- Top Floating Comparison Inset for Direct Connection -->
+    <div class="direct-compare-card">
+      <div class="dcc-top">
+        <div class="dcc-title">
+          ${flagBadge('DIRECT', {size:'sm'})}
+          <div>
+            <div>本机测试-01 · 直连抽屉对照</div>
+            <div style="font-size:10.5px;font-weight:500;color:var(--ink3);">直连本机 · 无换 IP 项</div>
+          </div>
+        </div>
+        <span class="chip neutral">直连</span>
+      </div>
+      <div class="dcc-chips">
+        <span class="dcc-item omitted">换 IP</span>
+        <span class="dcc-item omitted">更换代理节点</span>
+        <span class="dcc-item">编辑配置</span>
+        <span class="dcc-item">检测出口 IP</span>
+        <span class="dcc-item">复制环境</span>
+        <span class="dcc-item">清空缓存</span>
+      </div>
+    </div>
+
+    <!-- Static Node ProfileActionSheet -->
+    <div class="bottom-sheet" style="gap:9px;padding:10px 16px 22px;">
+      <div class="sheet-handle"></div>
+      <div class="shield-header">
+        ${flagBadge('GB', {size:'sm'})}
+        <div class="shield-title-col">
+          <div class="shield-name" style="font-size:16px;">英区-Shop-09</div>
+          <div style="font-size:11px;color:var(--ink3);margin-top:1px;">静态节点 · <span style="font-family:var(--mono);">45.132.18.92</span></div>
+        </div>
+        <span class="chip neutral">已关闭</span>
+        <div class="close-circle">${ICON.close(14)}</div>
+      </div>
+
+      <div class="hairline-cross"></div>
+
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <!-- Featured: Static Node Swap -->
+        <div class="action-row featured">
+          <div class="ar-icon">${ICON.swapNode(16)}</div>
+          <div class="ar-text">
+            <div class="ar-title">更换代理节点 <span class="chip sky" style="font-size:9.5px;padding:1.5px 6px;">静态专属</span></div>
+            <div class="ar-sub">从代理池重选节点</div>
+          </div>
+          <span style="color:var(--sky);display:flex;">${ICON.chevronRight(15)}</span>
+        </div>
+
+        <div class="action-row">
+          <div class="ar-icon">${ICON.edit(15)}</div>
+          <div class="ar-text">
+            <div class="ar-title">编辑配置</div>
+            <div class="ar-sub">修改代理、指纹与偏好</div>
+          </div>
+          <span style="color:var(--ink3);display:flex;">${ICON.chevronRight(15)}</span>
+        </div>
+
+        <div class="action-row">
+          <div class="ar-icon">${ICON.network(15)}</div>
+          <div class="ar-text">
+            <div class="ar-title">检测出口 IP</div>
+            <div class="ar-sub">实测连通性与延迟</div>
+          </div>
+          <span style="color:var(--ink3);display:flex;">${ICON.chevronRight(15)}</span>
+        </div>
+
+        <div class="action-row">
+          <div class="ar-icon">${ICON.copy(15)}</div>
+          <div class="ar-text">
+            <div class="ar-title">复制环境</div>
+            <div class="ar-sub">克隆并刷新指纹种子</div>
+          </div>
+          <span style="color:var(--ink3);display:flex;">${ICON.chevronRight(15)}</span>
+        </div>
+
+        <div class="action-row">
+          <div class="ar-icon">${ICON.refresh(15)}</div>
+          <div class="ar-text">
+            <div class="ar-title">清空缓存</div>
+            <div class="ar-sub">释放独立内核缓存</div>
+          </div>
+          <span style="color:var(--ink3);display:flex;">${ICON.chevronRight(15)}</span>
+        </div>
+
+        <div class="action-row danger">
+          <div class="ar-icon">${ICON.trash(15)}</div>
+          <div class="ar-text">
+            <div class="ar-title">删除环境</div>
+            <div class="ar-sub">移除独立配置与数据</div>
+          </div>
+          <span style="color:var(--rose);opacity:0.7;display:flex;">${ICON.chevronRight(15)}</span>
+        </div>
+      </div>
+    </div>
+    <div class="home-indicator"></div>
+  </div>`;
+}
+
+function phoneCol(badge, badgeCls, title, sub, phoneHtml, noteHtml='') {
+  return `<div class="phone-col">
+    <div class="phone-caption">
+      <div class="pc-main">
+        <span class="pc-badge ${badgeCls}">${badge}</span>
+        <span>${title}</span>
+      </div>
+      <span class="pc-sub">${sub}</span>
+    </div>
+    ${phoneHtml}
+    ${noteHtml}
+  </div>`;
+}
+
+// ===== ASSEMBLE BOARDS =====
+document.getElementById('board-0').innerHTML = `
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · PHONEBROWSER MULTI-CONTAINER ARCHITECTURE PROOF</div>
+      <div class="bh-title"><span class="bh-num">00</span>去运行期换 IP · 浏览器内多开容器切换与防关联五屏全景</div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">390 × 844 手机视口</span>
+      <span class="bh-pill">静奢日光 · 奶白毛玻璃</span>
+      <span class="bh-pill">二级标签 ≤ 12 字</span>
+    </div>
+  </div>
+
+  <div class="phones-row">
+    ${phoneCol('1A', 'ink', '底栏中位升级', '叠层容器 + 角标 3', renderPhone1A({showCallout:true}))}
+    ${phoneCol('1B', 'emerald', '精简环境盾抽屉', '移除运行期换 IP', renderPhone1B())}
+    ${phoneCol('02', 'amber', '多开容器切换抽屉', '已开区 + 快速新开', renderPhone2())}
+  </div>
+
+  <div class="phones-row">
+    ${phoneCol('03', 'sky', '热接力切号过渡页', '双国旗 + 3步进度', renderPhone3(2))}
+    ${phoneCol('04', 'rose', '同 IP 强阻断底部抽屉', '精确碰撞强制拦截', renderPhone4())}
+    ${phoneCol('05', 'ink', '首页三态卡片对比', '运行/挂起/关闭四态', renderPhone5A({highlightStaticMore:true}))}
+  </div>
+
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond sm emerald"></span><span class="bf-key">隔离策略</span>运行/挂起态严禁换 IP；关闭态仅动态代理开放换 IP</div>
+      <div class="bf-item"><span class="diamond sm amber"></span><span class="bf-key">防关联分级</span>同 /24 C段琥珀提醒，同出口 IP 玫红强阻断</div>
+      <div class="bf-item"><span class="diamond sm sky"></span><span class="bf-key">数据连贯</span>跨 5 屏真实 IP 链路（198.200.49.x 同C段 · 45.132.18.92 同IP）</div>
+    </div>
+    <span style="font-family:var(--mono);color:var(--ink3);">OVERVIEW · 6 FRAMES</span>
+  </div>
+`;
+
+document.getElementById('board-1').innerHTML = `
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · SCREEN 01 BEFORE / AFTER COMPARISON</div>
+      <div class="bh-title"><span class="bh-num">01</span>底栏中位升级与精简环境盾抽屉 · 新旧对照</div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">对照真机实拍截图</span>
+      <span class="bh-pill">删除一键换 IP 并刷新</span>
+      <span class="bh-pill">右下红格 → 关闭容器</span>
+    </div>
+  </div>
+
+  <div class="phones-row">
+    ${phoneCol('旧版', 'rose', '现状环境盾（实机还原）', '运行期允许热换 IP', renderPhoneOldShield(),
+      `<div class="frame-note"><span class="fn-dot rose"></span><span><b>现状痛点：</b>运行中点击「一键换 IP 并刷新」与底栏中位换IP键，易导致同会话出口突变触发风控。</span></div>`)}
+    ${phoneCol('1A 新', 'ink', '浏览器底栏中位升级', '⇄ 换IP → 叠层容器 3', renderPhone1A({showCallout:true}),
+      `<div class="frame-note"><span class="fn-dot"></span><span><b>底栏升级：</b>中位替换为叠层容器图标 + 炭黑等宽角标「3」，与右侧空心方框标签数清晰区分。</span></div>`)}
+    ${phoneCol('1B 新', 'emerald', '精简后的环境盾抽屉', '锁定提示 + 切换容器', renderPhone1B(),
+      `<div class="frame-note"><span class="fn-dot emerald"></span><span><b>抽屉收敛：</b>删除运行期换 IP，改为「IP锁定中 · 关闭后可换」+ 炭黑「切换容器 · 已开 3」，红格明确「关闭容器」。</span></div>`)}
+  </div>
+
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond sm ink"></span><span class="bf-key">零认知负担</span>保留顶部国旗/纯净标签/十字准星遥测卡/指纹摘要条/2×4 快捷网格，仅收敛高风险换 IP 入口</div>
+    </div>
+    <span style="font-family:var(--mono);color:var(--ink3);">SCREEN 01 / 05</span>
+  </div>
+`;
+
+document.getElementById('board-2').innerHTML = `
+  ${phoneCol('02', 'amber', '多开容器切换抽屉', 'ContainerSwitcherSheet', renderPhone2())}
+`;
+
+document.getElementById('board-3').innerHTML = `
+  ${phoneCol('03', 'sky', '热接力切号过渡页', 'ContainerSwitchActivity', renderPhone3(2))}
+`;
+
+document.getElementById('board-4').innerHTML = `
+  ${phoneCol('04', 'rose', '同 IP 强阻断底部抽屉', 'Exact-IP Hard Block', renderPhone4())}
+`;
+
+document.getElementById('board-5').innerHTML = `
+  <div class="board-header" style="padding-bottom:10px;">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · SCREEN 05 HOME THREE-STATE CARDS &amp; ACTION SHEET</div>
+      <div class="bh-title" style="font-size:21px;"><span class="bh-num">05</span>首页三态卡片对比与关闭态换 IP 分层交互</div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">运行/挂起禁换IP</span>
+      <span class="bh-pill">静态不假换IP</span>
+    </div>
+  </div>
+  <div class="phones-row dual-gap">
+    ${phoneCol('5A', 'ink', '首页四态同屏对比', '运行 / 挂起 / 动态 / 静态 / 直连', renderPhone5A({highlightStaticMore:true}))}
+    ${phoneCol('5B', 'sky', '静态节点与直连抽屉对比', '静态专属换节点 · 直连无入口', renderPhone5B())}
+  </div>
+`;
+
+document.getElementById('board-6').innerHTML = `
+  <div class="board-header">
+    <div>
+      <div class="bh-kicker">ATELIER VERTEX · MOTION STORYBOARD (3 FRAMES)</div>
+      <div class="bh-title"><span class="bh-num">06</span>热接力切号过渡页 · 三步隔离流转动效分镜</div>
+    </div>
+    <div class="bh-meta">
+      <span class="bh-pill">单活跃 :browser0 串行热接力</span>
+      <span class="bh-pill">总耗时约 2 秒</span>
+    </div>
+  </div>
+
+  <div class="phones-row">
+    ${phoneCol('帧 1', 'sky', 'Step 1 · 预检目标代理与IP', '0.0s — 0.5s', renderPhone3(1),
+      `<div class="frame-note"><span class="fn-dot sky"></span><span><b>动效说明：</b>目标代理连通性与同IP冲突预检中；进度条推至 30%，源容器保持活跃等待接力。</span></div>`)}
+    ${phoneCol('帧 2', 'sky', 'Step 2 · 保存会话并清场子进程', '0.5s — 1.3s', renderPhone3(2),
+      `<div class="frame-note"><span class="fn-dot sky"></span><span><b>动效说明：</b>Step 1 变翡翠勾「已通过」；源国旗轻退至挂起态，目标国旗亮起炭黑聚焦框，进度条滑至 66%。</span></div>`)}
+    ${phoneCol('帧 3', 'emerald', 'Step 3 · 启动独立指纹引擎', '1.3s — 2.0s', renderPhone3(3),
+      `<div class="frame-note"><span class="fn-dot emerald"></span><span><b>动效说明：</b>子进程清场完毕，进度条滑至 94% 并以 220ms 轻淡出直入目标容器页面。</span></div>`)}
+  </div>
+
+  <div class="board-footer">
+    <div class="bf-items">
+      <div class="bf-item"><span class="diamond sm ink"></span><span class="bf-key">缓动曲线</span>步骤行切换采用 AtelierMotion.SheetSpring（轻阻尼无回弹抖动），旋转环 900ms 匀速</div>
+    </div>
+    <span style="font-family:var(--mono);color:var(--ink3);">MOTION · 3 FRAMES</span>
+  </div>
+`;
+
+// Activate requested board via ?board=X
+const params = new URLSearchParams(location.search);
+const bid = params.get('board') || '0';
+const target = document.getElementById('board-' + bid);
+if (target) {
+  target.classList.add('active');
+} else {
+  document.getElementById('board-0').classList.add('active');
+}
+</script>
+</body>
+</html>

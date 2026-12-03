@@ -213,17 +213,24 @@ object ProxyParser {
 
     /**
      * Expands a DynamicProxyTemplate with per-profile country/city/session/ttl parameters.
+     *
+     * When [lockSession] is true (and [forceNewSession] is false), the persisted
+     * `binding.templateSessionId` is strictly honored even for `SessionRotationMode.ROTATING`
+     * so closed-state rotated endpoints and suspended workspace sessions never jump IP on launch
+     * or resume.
      */
     fun buildFromDynamicTemplate(
         template: DynamicProxyTemplate,
         binding: ProfileProxyBinding,
-        forceNewSession: Boolean = false
+        forceNewSession: Boolean = false,
+        lockSession: Boolean = false
     ): ResolvedProxyEndpoint {
         val country = binding.templateCountry.ifBlank { template.defaultCountry }.lowercase()
         val city = binding.templateCity.trim().lowercase().replace(" ", "_")
         val ttl = binding.templateTtlMinutes.coerceAtLeast(1).toString()
         val session = when {
-            forceNewSession || binding.templateSessionMode == SessionRotationMode.ROTATING ->
+            forceNewSession -> generateSessionToken(8)
+            !lockSession && binding.templateSessionMode == SessionRotationMode.ROTATING ->
                 generateSessionToken(8)
             binding.templateSessionId.isBlank() -> generateSessionToken(8)
             else -> binding.templateSessionId

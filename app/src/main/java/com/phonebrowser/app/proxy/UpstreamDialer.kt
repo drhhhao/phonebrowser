@@ -31,14 +31,21 @@ object UpstreamDialer {
         targetPort: Int,
         connectTimeoutMs: Int = 12_000,
         soTimeoutMs: Int = 0,
-        preProxyOverride: ResolvedProxyEndpoint? = globalPreProxy
+        preProxyOverride: ResolvedProxyEndpoint? = globalPreProxy,
+        onSocketCreated: ((Socket) -> Unit)? = null
     ): Socket {
         if (endpoint.isDirect) {
             val s = Socket()
-            s.connect(InetSocketAddress(targetHost, targetPort), connectTimeoutMs)
-            s.tcpNoDelay = true
-            if (soTimeoutMs > 0) s.soTimeout = soTimeoutMs
-            return s
+            try {
+                onSocketCreated?.invoke(s)
+                s.connect(InetSocketAddress(targetHost, targetPort), connectTimeoutMs)
+                s.tcpNoDelay = true
+                if (soTimeoutMs > 0) s.soTimeout = soTimeoutMs
+                return s
+            } catch (e: Throwable) {
+                runCatching { s.close() }
+                throw e
+            }
         }
         if (!endpoint.isValid) {
             throw IOException("Kill Switch 拦截：上游代理未配置或无效")
@@ -57,13 +64,20 @@ object UpstreamDialer {
                     targetPort = endpoint.port,
                     connectTimeoutMs = connectTimeoutMs,
                     soTimeoutMs = connectTimeoutMs,
-                    preProxyOverride = null
+                    preProxyOverride = null,
+                    onSocketCreated = onSocketCreated
                 )
             } else {
-                Socket().apply {
-                    connect(InetSocketAddress(endpoint.host, endpoint.port), connectTimeoutMs)
-                    tcpNoDelay = true
-                    soTimeout = connectTimeoutMs
+                val s = Socket()
+                try {
+                    onSocketCreated?.invoke(s)
+                    s.connect(InetSocketAddress(endpoint.host, endpoint.port), connectTimeoutMs)
+                    s.tcpNoDelay = true
+                    s.soTimeout = connectTimeoutMs
+                    s
+                } catch (e: Throwable) {
+                    runCatching { s.close() }
+                    throw e
                 }
             }
         }
@@ -74,11 +88,38 @@ object UpstreamDialer {
                     dialViaSocks5(openTransport(), endpoint, targetHost, targetPort, connectTimeoutMs, soTimeoutMs)
                 } catch (e: HttpProxyDetectedException) {
                     // Port only speaks HTTP CONNECT (returned 400/405/407 to SOCKS5 greeting) -> auto-fallback!
-                    dialViaHttpConnect(openTransport(), endpoint, targetHost, targetPort, useTlsToProxy = false, connectTimeoutMs, soTimeoutMs)
+                    dialViaHttpConnect(
+                        rawSocket = openTransport(),
+                        endpoint = endpoint,
+                        targetHost = targetHost,
+                        targetPort = targetPort,
+                        useTlsToProxy = false,
+                        connectTimeoutMs = connectTimeoutMs,
+                        soTimeoutMs = soTimeoutMs,
+                        onSocketCreated = onSocketCreated
+                    )
                 }
             }
-            ProxyProtocol.HTTP -> dialViaHttpConnect(openTransport(), endpoint, targetHost, targetPort, useTlsToProxy = false, connectTimeoutMs, soTimeoutMs)
-            ProxyProtocol.HTTPS -> dialViaHttpConnect(openTransport(), endpoint, targetHost, targetPort, useTlsToProxy = true, connectTimeoutMs, soTimeoutMs)
+            ProxyProtocol.HTTP -> dialViaHttpConnect(
+                rawSocket = openTransport(),
+                endpoint = endpoint,
+                targetHost = targetHost,
+                targetPort = targetPort,
+                useTlsToProxy = false,
+                connectTimeoutMs = connectTimeoutMs,
+                soTimeoutMs = soTimeoutMs,
+                onSocketCreated = onSocketCreated
+            )
+            ProxyProtocol.HTTPS -> dialViaHttpConnect(
+                rawSocket = openTransport(),
+                endpoint = endpoint,
+                targetHost = targetHost,
+                targetPort = targetPort,
+                useTlsToProxy = true,
+                connectTimeoutMs = connectTimeoutMs,
+                soTimeoutMs = soTimeoutMs,
+                onSocketCreated = onSocketCreated
+            )
         }
     }
 
@@ -215,7 +256,8 @@ object UpstreamDialer {
         targetPort: Int,
         useTlsToProxy: Boolean,
         connectTimeoutMs: Int,
-        soTimeoutMs: Int
+        soTimeoutMs: Int,
+        onSocketCreated: ((Socket) -> Unit)? = null
     ): Socket {
         var socket: Socket = rawSocket
         try {
@@ -229,6 +271,7 @@ object UpstreamDialer {
                     endpoint.port,
                     true
                 )
+                onSocketCreated?.invoke(socket)
             }
 
             val hostHeader = if (targetHost.contains(":")) "[$targetHost]:$targetPort" else "$targetHost:$targetPort"

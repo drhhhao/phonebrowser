@@ -42,19 +42,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -101,10 +88,16 @@ import com.phonebrowser.app.data.model.BrowserProfile
 import com.phonebrowser.app.data.model.LocaleCatalog
 import com.phonebrowser.app.data.model.ProxyBindingMode
 import com.phonebrowser.app.data.model.SearchEngine
+import com.phonebrowser.app.data.model.WorkspaceContainerState
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
+import com.phonebrowser.app.ui.theme.AtelierSansFamily
 import com.phonebrowser.app.ui.theme.AtelierSerifFamily
 import com.phonebrowser.app.ui.theme.CrosshairInk
+import com.phonebrowser.app.ui.theme.DiamondEmerald
+import com.phonebrowser.app.ui.theme.DiamondEmeraldSoft
+import com.phonebrowser.app.ui.theme.DiamondEmeraldText
 import com.phonebrowser.app.ui.theme.DiamondRose
 import com.phonebrowser.app.ui.theme.DiamondRoseBorder
 import com.phonebrowser.app.ui.theme.DiamondRoseSoft
@@ -411,6 +404,7 @@ fun VertexBottomSheetContainer(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     headerLeading: (@Composable () -> Unit)? = null,
     headerSubtitle: String? = null,
+    subtitleMonospace: Boolean = true,
     headerTrailing: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.(dismissAnimated: (() -> Unit) -> Unit) -> Unit
 ) {
@@ -531,7 +525,7 @@ fun VertexBottomSheetContainer(
                             Text(
                                 text = headerSubtitle,
                                 color = InkTertiary,
-                                fontFamily = AtelierMonoFamily,
+                                fontFamily = if (subtitleMonospace) AtelierMonoFamily else AtelierSansFamily,
                                 fontSize = 11.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -555,7 +549,7 @@ fun VertexBottomSheetContainer(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
+                            imageVector = AppIcons.Close,
                             contentDescription = "关闭",
                             tint = InkSecondary,
                             modifier = Modifier.size(16.dp)
@@ -639,7 +633,7 @@ fun VertexSearchField(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
-                imageVector = Icons.Outlined.Search,
+                imageVector = AppIcons.Search,
                 contentDescription = null,
                 tint = if (active) VertexSky else InkTertiary,
                 modifier = Modifier.size(17.dp)
@@ -708,7 +702,7 @@ fun VertexSearchField(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Close,
+                        imageVector = AppIcons.Close,
                         contentDescription = "清空",
                         tint = InkSecondary,
                         modifier = Modifier.size(12.dp)
@@ -905,7 +899,7 @@ fun VertexSheetOptionCard(
                         fontWeight = FontWeight.Bold
                     )
                     Icon(
-                        imageVector = Icons.Outlined.Check,
+                        imageVector = AppIcons.Check,
                         contentDescription = null,
                         tint = PaperWhite,
                         modifier = Modifier.size(12.dp)
@@ -925,7 +919,7 @@ fun VertexSheetOptionCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Check,
+                    imageVector = AppIcons.Check,
                     contentDescription = null,
                     tint = PaperWhite,
                     modifier = Modifier.size(13.dp)
@@ -941,7 +935,7 @@ fun VertexSheetOptionCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Add,
+                    imageVector = AppIcons.Add,
                     contentDescription = "添加",
                     tint = InkSecondary,
                     modifier = Modifier.size(13.dp)
@@ -1566,7 +1560,7 @@ fun BrowserLanguagePickerSheet(
                                 maxLines = 1
                             )
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                imageVector = AppIcons.Close,
                                 contentDescription = "移除",
                                 tint = Color(0xCCFFFFFF),
                                 modifier = Modifier.size(12.dp)
@@ -1880,7 +1874,7 @@ fun GroupPickerSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Add,
+                                imageVector = AppIcons.Add,
                                 contentDescription = null,
                                 tint = PaperWhite,
                                 modifier = Modifier.size(18.dp)
@@ -1935,7 +1929,7 @@ fun GroupPickerSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.FolderOpen,
+                                    imageVector = AppIcons.FolderOpen,
                                     contentDescription = null,
                                     tint = if (isSelected) PaperWhite else InkSecondary,
                                     modifier = Modifier.size(18.dp)
@@ -1970,13 +1964,19 @@ fun GroupPickerSheet(
 
 /**
  * Bottom action drawer replacing the old left-edge DropdownMenu on Home Profile cards (`...`).
+ * Conditionally surfaces closed-state dynamic IP rotation or static proxy node swap per workspace state.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileActionSheet(
     profile: BrowserProfile,
     countryCode: String?,
+    workspaceState: WorkspaceContainerState = WorkspaceContainerState.CLOSED,
+    canRotateIpWhenClosed: Boolean = false,
+    canSwapStaticProxyNode: Boolean = false,
     onDismiss: () -> Unit,
+    onRotateIp: (() -> Unit)? = null,
+    onSwapProxyNode: (() -> Unit)? = null,
     onEdit: () -> Unit,
     onCheckIp: () -> Unit,
     onClone: () -> Unit,
@@ -1984,18 +1984,77 @@ fun ProfileActionSheet(
     onDelete: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val ipOrMode = profile.proxyBinding.lastExitIp?.takeIf { it.isSuccess }?.ip
-        ?: when (profile.proxyBinding.mode) {
-            ProxyBindingMode.DIRECT -> "直连本机"
-            ProxyBindingMode.MANUAL -> profile.proxyBinding.host.ifBlank { "手动代理" }
-            ProxyBindingMode.POOL_NODE -> "节点代理"
-            else -> profile.proxyBinding.host.ifBlank { "代理" }
-        }
+    val proxyTypeLabel = when (profile.proxyBinding.mode) {
+        ProxyBindingMode.DIRECT -> "直连"
+        ProxyBindingMode.DYNAMIC_TEMPLATE,
+        ProxyBindingMode.DYNAMIC_API_POOL -> "动态住宅"
+        ProxyBindingMode.MANUAL,
+        ProxyBindingMode.POOL_NODE -> if (canRotateIpWhenClosed) "动态住宅" else "静态节点"
+    }
+    val ipOrMode = if (profile.proxyBinding.mode == ProxyBindingMode.DIRECT) {
+        "本机出口"
+    } else {
+        profile.proxyBinding.lastExitIp?.takeIf { it.isSuccess }?.ip
+            ?: when (profile.proxyBinding.mode) {
+                ProxyBindingMode.MANUAL -> profile.proxyBinding.host.ifBlank { "待检测" }
+                ProxyBindingMode.POOL_NODE -> "代理池"
+                else -> "待检测"
+            }
+    }
+
+    val isClosed = workspaceState == WorkspaceContainerState.CLOSED
 
     VertexBottomSheetContainer(
         title = profile.name,
-        headerSubtitle = "${profile.fingerprint.deviceModel} · $ipOrMode",
-        headerLeading = { CountryFlagBadge(countryCode = countryCode, size = 38.dp) },
+        headerSubtitle = "$proxyTypeLabel · $ipOrMode",
+        subtitleMonospace = true,
+        headerLeading = {
+            CountryFlagBadge(
+                countryCode = countryCode,
+                statusColor = when (workspaceState) {
+                    WorkspaceContainerState.ACTIVE -> DiamondEmerald
+                    WorkspaceContainerState.SUSPENDED -> VertexSky
+                    WorkspaceContainerState.CLOSED -> null
+                },
+                size = 38.dp
+            )
+        },
+        headerTrailing = {
+            val (pillBg, pillBorder, pillFg, pillLabel) = when (workspaceState) {
+                WorkspaceContainerState.ACTIVE -> QuadBadge(
+                    DiamondEmeraldSoft,
+                    Color(0x3310B981),
+                    DiamondEmeraldText,
+                    "运行中"
+                )
+                WorkspaceContainerState.SUSPENDED -> QuadBadge(
+                    VertexSkySoft,
+                    Color(0x332563EB),
+                    VertexSky,
+                    "已挂起"
+                )
+                WorkspaceContainerState.CLOSED -> QuadBadge(
+                    Alabaster,
+                    SwissLine,
+                    InkTertiary,
+                    "已关闭"
+                )
+            }
+            Surface(
+                color = pillBg,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, pillBorder)
+            ) {
+                Text(
+                    text = pillLabel,
+                    color = pillFg,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        },
         onDismiss = onDismiss,
         sheetState = sheetState
     ) { dismissAnimated ->
@@ -2006,32 +2065,52 @@ fun ProfileActionSheet(
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (isClosed && canRotateIpWhenClosed && onRotateIp != null) {
+                ProfileActionRow(
+                    icon = AppIcons.Sync,
+                    title = "一键换 IP",
+                    subtitle = "关闭态安全轮换",
+                    featured = true,
+                    featuredBadge = "关闭态",
+                    onClick = { dismissAnimated { onDismiss(); onRotateIp() } }
+                )
+            } else if (isClosed && !canRotateIpWhenClosed && canSwapStaticProxyNode && onSwapProxyNode != null) {
+                ProfileActionRow(
+                    icon = AppIcons.SwapVert,
+                    title = "更换代理节点",
+                    subtitle = "从代理池重选节点",
+                    featured = true,
+                    featuredBadge = "静态专属",
+                    onClick = { dismissAnimated { onDismiss(); onSwapProxyNode() } }
+                )
+            }
+
             ProfileActionRow(
-                icon = Icons.Outlined.Edit,
+                icon = AppIcons.Edit,
                 title = "编辑配置",
                 subtitle = "修改代理、指纹与偏好",
                 onClick = { dismissAnimated { onDismiss(); onEdit() } }
             )
             ProfileActionRow(
-                icon = Icons.Outlined.NetworkCheck,
+                icon = AppIcons.NetworkCheck,
                 title = "检测出口 IP",
                 subtitle = "实测连通性与延迟",
                 onClick = { dismissAnimated { onDismiss(); onCheckIp() } }
             )
             ProfileActionRow(
-                icon = Icons.Outlined.ContentCopy,
+                icon = AppIcons.ContentCopy,
                 title = "复制环境",
                 subtitle = "克隆并刷新指纹种子",
                 onClick = { dismissAnimated { onDismiss(); onClone() } }
             )
             ProfileActionRow(
-                icon = Icons.Outlined.Refresh,
+                icon = AppIcons.Refresh,
                 title = "清空缓存",
                 subtitle = "释放独立内核缓存",
                 onClick = { dismissAnimated { onDismiss(); onClearCache() } }
             )
             ProfileActionRow(
-                icon = Icons.Outlined.DeleteOutline,
+                icon = AppIcons.DeleteOutline,
                 title = "删除环境",
                 subtitle = "移除独立配置与数据",
                 isDanger = true,
@@ -2042,20 +2121,62 @@ fun ProfileActionSheet(
     }
 }
 
+private data class QuadBadge(
+    val bg: Color,
+    val border: Color,
+    val fg: Color,
+    val label: String
+)
+
 @Composable
 private fun ProfileActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    featured: Boolean = false,
+    featuredBadge: String? = null,
     isDanger: Boolean = false,
     onClick: () -> Unit
 ) {
-    val bgColor = if (isDanger) DiamondRoseSoft else PaperWhite
-    val borderColor = if (isDanger) DiamondRoseBorder else SwissLine
-    val titleColor = if (isDanger) DiamondRose else InkPrimary
-    val subColor = if (isDanger) DiamondRose.copy(alpha = 0.78f) else InkTertiary
-    val iconBg = if (isDanger) PaperWhite else Alabaster
-    val iconTint = if (isDanger) DiamondRose else InkSecondary
+    val bgColor = when {
+        isDanger -> DiamondRoseSoft
+        featured -> Color(0xFFF6F9FF)
+        else -> PaperWhite
+    }
+    val borderColor = when {
+        isDanger -> DiamondRoseBorder
+        featured -> Color(0x422563EB)
+        else -> SwissLine
+    }
+    val titleColor = when {
+        isDanger -> DiamondRose
+        else -> InkPrimary
+    }
+    val subColor = when {
+        isDanger -> DiamondRose.copy(alpha = 0.78f)
+        featured -> InkSecondary
+        else -> InkTertiary
+    }
+    val iconBg = when {
+        isDanger -> PaperWhite
+        featured -> VertexSkySoft
+        else -> Alabaster
+    }
+    val iconBorder = when {
+        isDanger -> DiamondRoseBorder
+        featured -> Color(0x2A2563EB)
+        else -> SwissLine
+    }
+    val iconTint = when {
+        isDanger -> DiamondRose
+        featured -> VertexSky
+        else -> InkSecondary
+    }
+    val chevronTint = when {
+        isDanger -> DiamondRose.copy(alpha = 0.65f)
+        featured -> VertexSky
+        else -> InkTertiary
+    }
 
     Row(
         modifier = Modifier
@@ -2073,7 +2194,7 @@ private fun ProfileActionRow(
                 .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(iconBg)
-                .border(1.dp, borderColor, RoundedCornerShape(10.dp)),
+                .border(1.dp, iconBorder, RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -2084,12 +2205,36 @@ private fun ProfileActionRow(
             )
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = titleColor,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = titleColor,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (!featuredBadge.isNullOrBlank()) {
+                    Surface(
+                        color = VertexSkySoft,
+                        shape = CircleShape,
+                        border = BorderStroke(0.8.dp, Color(0x282563EB))
+                    ) {
+                        Text(
+                            text = featuredBadge,
+                            color = VertexSky,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(1.dp))
             Text(
                 text = subtitle,
@@ -2100,9 +2245,9 @@ private fun ProfileActionRow(
             )
         }
         Icon(
-            imageVector = Icons.Outlined.ChevronRight,
+            imageVector = AppIcons.ChevronRight,
             contentDescription = null,
-            tint = if (isDanger) DiamondRose.copy(alpha = 0.65f) else InkTertiary,
+            tint = chevronTint,
             modifier = Modifier.size(17.dp)
         )
     }

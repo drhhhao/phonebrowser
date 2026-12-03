@@ -542,4 +542,96 @@ class GeckoConfigBuilderTest {
         assertTrue(enabledUserJs.contains("user_pref(\"signon.autofillForms\", true);"))
         assertTrue(enabledUserJs.contains("user_pref(\"places.history.enabled\", true);"))
     }
+
+    @Test
+    fun dualWritesIpcMemoryHygienePrefsAndBuildAwareLogcatConsolePrefs() {
+        val fp = FingerprintConfig()
+        val profile = BrowserProfile(id = "prof-mem", name = "MemTest", fingerprint = fp)
+        val payload = RuntimePayloadForExtension(
+            profileId = profile.id,
+            profileName = profile.name,
+            fingerprint = fp,
+            effectiveTimezone = "America/New_York",
+            effectiveLanguages = listOf("en-US", "en"),
+            effectiveGeoLat = 40.71,
+            effectiveGeoLng = -74.0,
+            effectiveGeoAccuracy = 25.0,
+            effectivePublicIp = "198.51.100.42",
+            localProxyPort = 24599
+        )
+
+        val releaseYaml = GeckoConfigBuilder.buildYaml(
+            profile = profile,
+            payload = payload,
+            profileDir = File("/tmp/gecko/prof-mem"),
+            isDebugBuild = false
+        )
+        val releaseUserJs = GeckoConfigBuilder.buildUserJs(
+            profile = profile,
+            payload = payload,
+            isDebugBuild = false
+        )
+
+        // All 4 idle child-process prelaunch/keep-alive prefs MUST be dual-written
+        assertTrue(releaseYaml.contains("dom.ipc.processPrelaunch.enabled: false"))
+        assertTrue(releaseYaml.contains("dom.ipc.keepProcessesAlive.web: 0"))
+        assertTrue(releaseYaml.contains("dom.ipc.keepProcessesAlive.extension: 0"))
+        assertTrue(releaseYaml.contains("dom.ipc.keepProcessesAlive.privilegedabout: 0"))
+        assertTrue(releaseUserJs.contains("""user_pref("dom.ipc.processPrelaunch.enabled", false);"""))
+        assertTrue(releaseUserJs.contains("""user_pref("dom.ipc.keepProcessesAlive.web", 0);"""))
+        assertTrue(releaseUserJs.contains("""user_pref("dom.ipc.keepProcessesAlive.extension", 0);"""))
+        assertTrue(releaseUserJs.contains("""user_pref("dom.ipc.keepProcessesAlive.privilegedabout", 0);"""))
+
+        // Release builds MUST disable Gecko logcat console output in BOTH YAML and user.js
+        assertTrue(releaseYaml.contains("consoleservice.logcat: false"))
+        assertTrue(releaseYaml.contains("devtools.console.stdout.chrome: false"))
+        assertTrue(releaseYaml.contains("toolkit.shutdown.fastShutdownStage: 0"))
+        assertTrue(releaseUserJs.contains("""user_pref("consoleservice.logcat", false);"""))
+        assertTrue(releaseUserJs.contains("""user_pref("devtools.console.stdout.chrome", false);"""))
+        assertTrue(releaseUserJs.contains("""user_pref("toolkit.shutdown.fastShutdownStage", 0);"""))
+
+        // Debug builds MUST explicitly write true in BOTH YAML and user.js (prevents stale prefs.js across builds)
+        val debugYaml = GeckoConfigBuilder.buildYaml(
+            profile = profile,
+            payload = payload,
+            profileDir = File("/tmp/gecko/prof-mem"),
+            isDebugBuild = true
+        )
+        val debugUserJs = GeckoConfigBuilder.buildUserJs(
+            profile = profile,
+            payload = payload,
+            isDebugBuild = true
+        )
+        assertTrue(debugYaml.contains("dom.ipc.processPrelaunch.enabled: false"))
+        assertTrue(debugYaml.contains("dom.ipc.keepProcessesAlive.web: 0"))
+        assertTrue(debugYaml.contains("dom.ipc.keepProcessesAlive.extension: 0"))
+        assertTrue(debugYaml.contains("dom.ipc.keepProcessesAlive.privilegedabout: 0"))
+        assertTrue(debugYaml.contains("consoleservice.logcat: true"))
+        assertTrue(debugYaml.contains("devtools.console.stdout.chrome: true"))
+        assertTrue(debugYaml.contains("toolkit.shutdown.fastShutdownStage: 0"))
+        assertTrue(debugUserJs.contains("""user_pref("consoleservice.logcat", true);"""))
+        assertTrue(debugUserJs.contains("""user_pref("devtools.console.stdout.chrome", true);"""))
+        assertTrue(debugUserJs.contains("""user_pref("toolkit.shutdown.fastShutdownStage", 0);"""))
+
+        // writeConfigFile must persist both files with matching debug/release flags
+        val tempDir = kotlin.io.path.createTempDirectory("pb_gecko_mem_cfg").toFile()
+        try {
+            val profileDir = File(tempDir, "gecko_profiles/prof-mem")
+            val yamlFile = GeckoConfigBuilder.writeConfigFile(
+                filesDir = tempDir,
+                profile = profile,
+                payload = payload,
+                profileDir = profileDir,
+                isDebugBuild = false
+            )
+            val diskYaml = yamlFile.readText(Charsets.UTF_8)
+            val diskUserJs = File(profileDir, "user.js").readText(Charsets.UTF_8)
+            assertTrue(diskYaml.contains("dom.ipc.processPrelaunch.enabled: false"))
+            assertTrue(diskYaml.contains("consoleservice.logcat: false"))
+            assertTrue(diskUserJs.contains("""user_pref("dom.ipc.keepProcessesAlive.privilegedabout", 0);"""))
+            assertTrue(diskUserJs.contains("""user_pref("devtools.console.stdout.chrome", false);"""))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

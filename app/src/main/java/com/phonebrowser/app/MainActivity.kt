@@ -23,9 +23,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,6 +42,7 @@ import com.phonebrowser.app.ui.components.FloatingNavItem
 import com.phonebrowser.app.ui.screens.MonitorScreen
 import com.phonebrowser.app.ui.screens.ProfileEditorScreen
 import com.phonebrowser.app.ui.screens.ProfilesScreen
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.PaperWhite
 import com.phonebrowser.app.ui.theme.PhoneBrowserTheme
 import com.phonebrowser.app.update.InstallLaunchResult
@@ -88,6 +86,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        runCatching { PhoneBrowserApp.instance.slotManager.reconcileProcessState() }
         runCatching { PhoneBrowserApp.instance.prerequisiteMonitor.refreshAsync() }
         runCatching { PhoneBrowserApp.instance.updateManager.onHostResumed(this) }
     }
@@ -115,8 +114,8 @@ private fun PhoneBrowserRootApp(app: PhoneBrowserApp) {
 
     val navItems = remember {
         listOf(
-            FloatingNavItem("环境", Icons.Outlined.Layers),
-            FloatingNavItem("监控", Icons.Outlined.MonitorHeart)
+            FloatingNavItem("环境", AppIcons.Layers),
+            FloatingNavItem("监控", AppIcons.MonitorHeart)
         )
     }
 
@@ -158,6 +157,7 @@ private fun PhoneBrowserRootApp(app: PhoneBrowserApp) {
                 initialProfile = editingProfile,
                 repository = app.repository,
                 proxyManager = app.proxyManager,
+                slotManager = app.slotManager,
                 prerequisiteMonitor = app.prerequisiteMonitor,
                 onOpenPreProxySettings = openPreProxySettings,
                 onBack = {

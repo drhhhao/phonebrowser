@@ -1,5 +1,7 @@
 package com.phonebrowser.app.proxy
 
+import com.phonebrowser.app.data.model.ContainerListResponse
+import com.phonebrowser.app.data.model.ControlActionResponse
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -31,15 +33,17 @@ data class ControlStatusResponse(
     val activeConnections: Int = 0,
     val killSwitch: Boolean = true,
     val lastError: String? = null,
-    val updatedPayloadJson: String? = null
+    val updatedPayloadJson: String? = null,
+    val workspaceCount: Int = 1
 )
 
 /**
  * Tiny authenticated loopback HTTP control plane (127.0.0.1:<ephemeralPort>)
- * allowing isolated :browser0/:browser1/:browser2 processes to:
+ * allowing isolated :browser0 processes to:
  * - query live tunnel traffic & exit IP
- * - trigger instant dynamic IP hot-swap without restarting GeckoView
- * - persist exported cookies back into main SQLite DB
+ * - query multi-container workspace & quick-open list with anti-association collision hints
+ * - close suspended containers out of the workspace or request hot-relay container switching
+ * - persist exported cookies & bookmarks back into main SQLite DB
  * - notify slot release when a browser process closes
  */
 class ProxyControlServer(
@@ -48,7 +52,17 @@ class ProxyControlServer(
     private val onRotate: (profileId: String) -> ControlStatusResponse,
     private val onSaveCookies: (profileId: String, cookiesJson: String) -> Boolean,
     private val onSlotClosed: (profileId: String, slotIndex: Int) -> Unit,
-    private val onSaveBookmarks: (profileId: String, bookmarksJson: String) -> Boolean = { _, _ -> false }
+    private val onSaveBookmarks: (profileId: String, bookmarksJson: String) -> Boolean = { _, _ -> false },
+    private val onListContainers: (currentProfileId: String) -> ContainerListResponse = { currentId ->
+        ContainerListResponse(ok = false, currentProfileId = currentId, lastError = "Not configured")
+    },
+    private val onWorkspaceClose: (profileId: String) -> ControlActionResponse = { pid ->
+        ControlActionResponse(ok = false, profileId = pid, lastError = "Not configured")
+    },
+    private val onSwitchContainer: (targetProfileId: String, forceCloseConflictId: String?) -> ControlActionResponse = { tid, _ ->
+        ControlActionResponse(ok = false, profileId = tid, lastError = "Not configured")
+    },
+    private val onSlotClosedWithSeq: ((profileId: String, slotIndex: Int, launchSeq: Long) -> Unit)? = null
 ) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     private val running = AtomicBoolean(false)
@@ -57,6 +71,9 @@ class ProxyControlServer(
 
     var port: Int = -1
         private set
+
+    val isRunning: Boolean
+        get() = running.get()
 
     fun start(): Int {
         if (running.getAndSet(true)) return port
@@ -70,7 +87,13 @@ class ProxyControlServer(
                 } catch (_: Exception) {
                     break
                 }
-                executor.execute { handle(client) }
+                if (!running.get()) {
+                    runCatching { client.close() }
+                    break
+                }
+                runCatching { executor.execute { handle(client) } }.onFailure {
+                    runCatching { client.close() }
+                }
             }
         }
         return port
@@ -79,7 +102,9 @@ class ProxyControlServer(
     fun stop() {
         if (!running.getAndSet(false)) return
         runCatching { serverSocket?.close() }
-        executor.shutdownNow()
+        // Graceful shutdown (instead of shutdownNow) lets any in-flight 200 OK loopback response
+        // such as POST /slot_closed finish writing before the worker thread exits cleanly.
+        executor.shutdown()
     }
 
     private fun handle(socket: Socket) {
@@ -124,28 +149,57 @@ class ProxyControlServer(
             val query = parseQuery(fullPath.substringAfter('?', ""))
             val profileId = query["profileId"].orEmpty()
 
-            val responseBody = when {
-                method == "GET" && path == "/status" ->
-                    json.encodeToString(onStatus(profileId))
-                method == "POST" && path == "/rotate" ->
-                    json.encodeToString(onRotate(profileId))
-                method == "POST" && path == "/save_cookies" -> {
-                    val ok = onSaveCookies(profileId, body)
-                    """{"ok":$ok}"""
+            val responseBody = runCatching {
+                when {
+                    method == "GET" && path == "/status" ->
+                        json.encodeToString(onStatus(profileId))
+                    method == "GET" && path == "/containers" -> {
+                        val currentId = query["currentProfileId"].orEmpty().ifBlank { profileId }
+                        json.encodeToString(onListContainers(currentId))
+                    }
+                    method == "POST" && path == "/rotate" ->
+                        json.encodeToString(onRotate(profileId))
+                    method == "POST" && path == "/workspace_close" ->
+                        json.encodeToString(onWorkspaceClose(profileId))
+                    method == "POST" && path == "/switch_container" -> {
+                        val targetId = query["targetProfileId"].orEmpty().ifBlank { profileId }
+                        val forceCloseConflictId = query["forceCloseConflictId"]?.takeIf { it.isNotBlank() }
+                        json.encodeToString(onSwitchContainer(targetId, forceCloseConflictId))
+                    }
+                    method == "POST" && path == "/save_cookies" -> {
+                        val ok = onSaveCookies(profileId, body)
+                        """{"ok":$ok}"""
+                    }
+                    method == "POST" && path == "/save_bookmarks" -> {
+                        val ok = onSaveBookmarks(profileId, body)
+                        """{"ok":$ok}"""
+                    }
+                    method == "POST" && path == "/slot_closed" -> {
+                        val slot = query["slot"]?.toIntOrNull() ?: -1
+                        val launchSeq = query["launchSeq"]?.toLongOrNull() ?: -1L
+                        val withSeq = onSlotClosedWithSeq
+                        if (withSeq != null) {
+                            withSeq(profileId, slot, launchSeq)
+                        } else {
+                            onSlotClosed(profileId, slot)
+                        }
+                        """{"ok":true}"""
+                    }
+                    else -> json.encodeToString(
+                        ControlActionResponse(ok = false, profileId = profileId, lastError = "Not found: $path")
+                    )
                 }
-                method == "POST" && path == "/save_bookmarks" -> {
-                    val ok = onSaveBookmarks(profileId, body)
-                    """{"ok":$ok}"""
-                }
-                method == "POST" && path == "/slot_closed" -> {
-                    val slot = query["slot"]?.toIntOrNull() ?: -1
-                    onSlotClosed(profileId, slot)
-                    """{"ok":true}"""
-                }
-                else -> """{"ok":false,"lastError":"Not found: $path"}"""
+            }.getOrElse { err ->
+                json.encodeToString(
+                    ControlActionResponse(
+                        ok = false,
+                        profileId = profileId,
+                        lastError = err.message ?: "Internal control server error"
+                    )
+                )
             }
 
-            writeJson(s, 200, responseBody)
+            runCatching { writeJson(s, 200, responseBody) }
         }
     }
 
@@ -167,8 +221,13 @@ class ProxyControlServer(
         return qs.split("&").mapNotNull { pair ->
             val idx = pair.indexOf('=')
             if (idx <= 0) null
-            else URLDecoder.decode(pair.substring(0, idx), "UTF-8") to
-                URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+            else {
+                val rawKey = pair.substring(0, idx)
+                val rawVal = pair.substring(idx + 1)
+                val key = runCatching { URLDecoder.decode(rawKey, "UTF-8") }.getOrDefault(rawKey)
+                val value = runCatching { URLDecoder.decode(rawVal, "UTF-8") }.getOrDefault(rawVal)
+                key to value
+            }
         }.toMap()
     }
 

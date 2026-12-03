@@ -28,12 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -62,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phonebrowser.app.browser.BrowserSlotManager
 import com.phonebrowser.app.data.model.LocaleCatalog
 import com.phonebrowser.app.data.model.ProxyNode
 import com.phonebrowser.app.data.model.ProxyProtocol
@@ -83,6 +78,7 @@ import com.phonebrowser.app.ui.components.VertexSecondaryButton
 import com.phonebrowser.app.ui.components.buildHighlightedText
 import com.phonebrowser.app.ui.components.springClickable
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
 import com.phonebrowser.app.ui.theme.AtelierSerifFamily
 import com.phonebrowser.app.ui.theme.DiamondAmber
@@ -334,6 +330,7 @@ fun ProxyNodeInfoBody(
 @Composable
 fun ProxyLibrarySheet(
     repository: ProfileRepository,
+    slotManager: BrowserSlotManager? = null,
     selectedNodeId: String? = null,
     onSelectNode: (String) -> Unit,
     onDismiss: () -> Unit
@@ -353,6 +350,9 @@ fun ProxyLibrarySheet(
         visuals.filter { (node, visual) -> matchesProxyNodeQuery(node, visual, searchQuery) }
     }
 
+    fun isNodeUsedByOpenContainer(targetNodeId: String): Boolean =
+        slotManager?.isProxyNodeUsedByOpenContainer(targetNodeId) == true
+
     VertexBottomSheetContainer(
         title = "已有代理",
         countBadge = nodes.size.toString(),
@@ -368,7 +368,7 @@ fun ProxyLibrarySheet(
         ) {
             VertexSecondaryButton(
                 text = "粘贴剪贴板",
-                icon = Icons.Outlined.ContentPaste,
+                icon = AppIcons.ContentPaste,
                 onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     val text = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
@@ -386,7 +386,7 @@ fun ProxyLibrarySheet(
             )
             VertexPrimaryButton(
                 text = "批量粘贴账密",
-                icon = Icons.Outlined.Add,
+                icon = AppIcons.Add,
                 onClick = { showBatchImportDialog = true },
                 shape = CircleShape,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
@@ -496,18 +496,95 @@ fun ProxyLibrarySheet(
                                                     .background(PaperWhite)
                                                     .border(1.dp, SwissLine, RoundedCornerShape(9.dp))
                                                     .springClickable(enabled = !isChecking, haptic = true) {
+                                                        if (isNodeUsedByOpenContainer(node.id)) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                "该节点正被已开容器使用，请先关闭容器",
+                                                                Toast.LENGTH_LONG
+                                                            ).show()
+                                                            return@springClickable
+                                                        }
+
                                                         scope.launch {
                                                             checkingNodeIds[node.id] = true
-                                                            var updated = node
-                                                            if (node.refreshUrl.isNotBlank()) {
-                                                                DynamicIpFetcher.triggerRefreshWebhook(node.refreshUrl)
-                                                            } else {
-                                                                val (u, p, rot) = ProxyParser.rotateEmbeddedSession(node.username, node.password)
-                                                                if (rot) updated = node.copy(username = u, password = p)
+                                                            try {
+                                                                val previousIp = node.lastExitIp
+                                                                    ?.takeIf { it.isSuccess }
+                                                                    ?.ip
+                                                                    ?.trim()
+                                                                    .orEmpty()
+                                                                val usedWebhook = node.refreshUrl.isNotBlank()
+                                                                var candidate = node
+                                                                if (usedWebhook) {
+                                                                    val hook = DynamicIpFetcher.triggerRefreshWebhook(node.refreshUrl)
+                                                                    if (hook.isFailure) {
+                                                                        Toast.makeText(
+                                                                            context,
+                                                                            "换 IP 接口调用失败: ${hook.exceptionOrNull()?.message ?: "请求异常"}",
+                                                                            Toast.LENGTH_LONG
+                                                                        ).show()
+                                                                        return@launch
+                                                                    }
+                                                                    delay(1_200L)
+                                                                } else {
+                                                                    val (u, p, rot) = ProxyParser.rotateEmbeddedSession(node.username, node.password)
+                                                                    if (!rot) {
+                                                                        Toast.makeText(context, "该静态节点不支持一键换 IP", Toast.LENGTH_SHORT).show()
+                                                                        return@launch
+                                                                    }
+                                                                    candidate = node.copy(username = u, password = p)
+                                                                }
+
+                                                                var info = ProxyChecker.checkEndpoint(candidate.toEndpoint())
+                                                                val needWebhookRetry = usedWebhook && (
+                                                                    !info.isSuccess ||
+                                                                        (previousIp.isNotBlank() && info.ip.trim() == previousIp)
+                                                                    )
+                                                                if (needWebhookRetry) {
+                                                                    delay(1_800L)
+                                                                    info = ProxyChecker.checkEndpoint(candidate.toEndpoint())
+                                                                    if (info.isSuccess &&
+                                                                        previousIp.isNotBlank() &&
+                                                                        info.ip.trim() == previousIp
+                                                                    ) {
+                                                                        Toast.makeText(
+                                                                            context,
+                                                                            "换 IP 接口已调用，但出口 IP 仍为 ${info.ip}",
+                                                                            Toast.LENGTH_LONG
+                                                                        ).show()
+                                                                        return@launch
+                                                                    }
+                                                                }
+                                                                if (!info.isSuccess) {
+                                                                    Toast.makeText(
+                                                                        context,
+                                                                        "新 IP 检测失败（已保留原节点）: ${info.error ?: "不可达"}",
+                                                                        Toast.LENGTH_LONG
+                                                                    ).show()
+                                                                    return@launch
+                                                                }
+
+                                                                if (repository.getProxyNode(node.id) == null) {
+                                                                    return@launch
+                                                                }
+                                                                if (isNodeUsedByOpenContainer(node.id)) {
+                                                                    Toast.makeText(
+                                                                        context,
+                                                                        "该节点正被已开容器使用，请先关闭容器",
+                                                                        Toast.LENGTH_LONG
+                                                                    ).show()
+                                                                    return@launch
+                                                                }
+
+                                                                repository.saveProxyNode(candidate.copy(lastExitIp = info))
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    "已切换节点 IP · ${info.ip} (${info.countryCode})",
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            } finally {
+                                                                checkingNodeIds.remove(node.id)
                                                             }
-                                                            val info = ProxyChecker.checkEndpoint(updated.toEndpoint())
-                                                            repository.saveProxyNode(updated.copy(lastExitIp = info))
-                                                            checkingNodeIds.remove(node.id)
                                                         }
                                                     }
                                                     .padding(horizontal = 9.dp, vertical = 6.dp),
@@ -515,7 +592,7 @@ fun ProxyLibrarySheet(
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Outlined.Sync,
+                                                    imageVector = AppIcons.Sync,
                                                     contentDescription = "换IP",
                                                     tint = InkSecondary,
                                                     modifier = Modifier.size(13.dp)
@@ -564,11 +641,21 @@ fun ProxyLibrarySheet(
                                                 .clip(RoundedCornerShape(9.dp))
                                                 .background(PaperWhite)
                                                 .border(1.dp, SwissLine, RoundedCornerShape(9.dp))
-                                                .clickable { repository.deleteProxyNode(node.id) },
+                                                .clickable {
+                                                    if (isNodeUsedByOpenContainer(node.id)) {
+                                                        Toast.makeText(
+                                                            context,
+                                                            "该节点正被已开容器使用，请先关闭容器",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    } else {
+                                                        repository.deleteProxyNode(node.id)
+                                                    }
+                                                },
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                imageVector = AppIcons.DeleteOutline,
                                                 contentDescription = "删除",
                                                 tint = InkTertiary,
                                                 modifier = Modifier.size(15.dp)
@@ -826,7 +913,7 @@ fun ProxyNodePickerSheet(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Check,
+                                            imageVector = AppIcons.Check,
                                             contentDescription = null,
                                             tint = PaperWhite,
                                             modifier = Modifier.size(13.dp)
@@ -871,8 +958,8 @@ fun ProxyNodePickerSheet(
                     .clip(RoundedCornerShape(6.dp))
                     .clickable {
                         dismissAnimated {
-                            onDismiss()
                             onOpenManage()
+                            onDismiss()
                         }
                     }
                     .padding(horizontal = 4.dp, vertical = 2.dp)

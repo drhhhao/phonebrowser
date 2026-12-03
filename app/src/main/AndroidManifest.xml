@@ -38,6 +38,16 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Main-process Foreground Hot-Relay Switch Transition & Exact-IP Collision Guard -->
+        <activity
+            android:name=".browser.ContainerSwitchActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity="com.phonebrowser.app.switcher"
+            android:theme="@style/Theme.PhoneBrowser" />
+
         <!-- 3 Physically Isolated GeckoView Browser Process Slots (Separate GeckoRuntime, profile dir, TZ, Proxy Port) -->
         <activity
             android:name=".browser.BrowserSlot0Activity"

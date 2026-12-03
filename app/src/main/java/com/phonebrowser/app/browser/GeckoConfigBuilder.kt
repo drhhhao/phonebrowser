@@ -1,5 +1,6 @@
 package com.phonebrowser.app.browser
 
+import com.phonebrowser.app.BuildConfig
 import com.phonebrowser.app.data.model.BrowserProfile
 import com.phonebrowser.app.data.model.FingerprintConfig
 import com.phonebrowser.app.data.model.GeoSpoofMode
@@ -10,7 +11,10 @@ import com.phonebrowser.app.data.model.WebGlMetaMode
 import com.phonebrowser.app.data.model.WebGpuMode
 import com.phonebrowser.app.data.model.WebRtcMode
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Builds BOTH:
@@ -260,7 +264,8 @@ object GeckoConfigBuilder {
     private fun collectPrefs(
         profile: BrowserProfile,
         payload: RuntimePayloadForExtension,
-        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX
+        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX,
+        isDebugBuild: Boolean = BuildConfig.DEBUG
     ): LinkedHashMap<String, Any> {
         val fp = profile.fingerprint
         val binding = profile.proxyBinding
@@ -505,6 +510,24 @@ object GeckoConfigBuilder {
         prefs["signon.rememberSignons"] = !winPrefs.forbidSavePassword
         prefs["signon.autofillForms"] = !winPrefs.forbidSavePassword
         prefs["places.history.enabled"] = winPrefs.saveHistory
+        // Keep built-in WebExtension in-process (mirrors GeckoRuntimeSettings.Builder.extensionsProcessEnabled(false))
+        // so Gecko skips spawning a separate :tab extension process while preserving 100% webRequestBlocking & cookies APIs.
+        prefs["extensions.webextensions.remote"] = false
+
+        // 7. Process & Memory Hygiene (dual-written to YAML & user.js so stale prefs.js never lingers)
+        // Disable speculative prelaunched/kept-alive idle content, extension & privilegedabout child processes.
+        prefs["dom.ipc.processPrelaunch.enabled"] = false
+        prefs["dom.ipc.keepProcessesAlive.web"] = 0
+        prefs["dom.ipc.keepProcessesAlive.extension"] = 0
+        prefs["dom.ipc.keepProcessesAlive.privilegedabout"] = 0
+        // Disable Gecko logcat console forwarding in Release builds; explicitly set true in Debug
+        // so switching between debug and release builds never leaves stale values in prefs.js.
+        prefs["consoleservice.logcat"] = isDebugBuild
+        prefs["devtools.console.stdout.chrome"] = isDebugBuild
+        // Disable C++ AppShutdown::MaybeFastShutdown (_exit(0)) so GeckoRuntime.shutdown() returns
+        // cleanly from GeckoLoader.nativeRun() and invokes GeckoRuntime.Delegate.onShutdown() after
+        // XPCOM flush, allowing BrowserActivity to send POST /slot_closed and finishAndRemoveTask().
+        prefs["toolkit.shutdown.fastShutdownStage"] = 0
 
         return prefs
     }
@@ -513,9 +536,10 @@ object GeckoConfigBuilder {
         profile: BrowserProfile,
         payload: RuntimePayloadForExtension,
         profileDir: File,
-        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX
+        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX,
+        isDebugBuild: Boolean = BuildConfig.DEBUG
     ): String {
-        val prefs = collectPrefs(profile, payload, physicalWidthPx)
+        val prefs = collectPrefs(profile, payload, physicalWidthPx, isDebugBuild)
         val sb = StringBuilder()
         sb.appendLine("# Auto-generated per-profile GeckoView engine config")
         sb.appendLine("env:")
@@ -539,9 +563,10 @@ object GeckoConfigBuilder {
     fun buildUserJs(
         profile: BrowserProfile,
         payload: RuntimePayloadForExtension,
-        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX
+        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX,
+        isDebugBuild: Boolean = BuildConfig.DEBUG
     ): String {
-        val prefs = collectPrefs(profile, payload, physicalWidthPx)
+        val prefs = collectPrefs(profile, payload, physicalWidthPx, isDebugBuild)
         val sb = StringBuilder()
         sb.appendLine("// Auto-generated per-profile Gecko user.js (overrides stale prefs.js)")
         for ((k, v) in prefs) {
@@ -559,7 +584,41 @@ object GeckoConfigBuilder {
         if (cleaned.isEmpty()) return
         val dir = File(filesDir, "gecko_configs")
         if (!dir.exists()) dir.mkdirs()
-        File(dir, ACTIVE_LOCALES_FILE).writeText(cleaned.joinToString(","), Charsets.UTF_8)
+        writeTextAtomic(File(dir, ACTIVE_LOCALES_FILE), cleaned.joinToString(","))
+    }
+
+    private fun writeTextAtomic(target: File, content: String) {
+        val parent = target.parentFile
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs()
+        }
+        val tmp = File(parent, "${target.name}.${UUID.randomUUID().toString().take(8)}.tmp")
+        try {
+            tmp.writeText(content, Charsets.UTF_8)
+            val movedAtomically = runCatching {
+                Files.move(
+                    tmp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                )
+                true
+            }.getOrDefault(false)
+            if (!movedAtomically && !tmp.renameTo(target)) {
+                val movedReplace = runCatching {
+                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    true
+                }.getOrDefault(false)
+                if (!movedReplace) {
+                    if (target.exists()) target.delete()
+                    if (!tmp.renameTo(target)) {
+                        target.writeText(content, Charsets.UTF_8)
+                    }
+                }
+            }
+        } finally {
+            if (tmp.exists()) runCatching { tmp.delete() }
+        }
     }
 
     fun readActiveLocalesFile(filesDir: File): List<String> {
@@ -576,11 +635,15 @@ object GeckoConfigBuilder {
         profile: BrowserProfile,
         payload: RuntimePayloadForExtension,
         profileDir: File,
-        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX
+        physicalWidthPx: Int = DEFAULT_PHYSICAL_WIDTH_PX,
+        isDebugBuild: Boolean = BuildConfig.DEBUG
     ): File {
         if (!profileDir.exists()) profileDir.mkdirs()
         // Write user.js inside the isolated Gecko profile directory
-        File(profileDir, "user.js").writeText(buildUserJs(profile, payload, physicalWidthPx), Charsets.UTF_8)
+        File(profileDir, "user.js").writeText(
+            buildUserJs(profile, payload, physicalWidthPx, isDebugBuild),
+            Charsets.UTF_8
+        )
 
         val dir = File(filesDir, "gecko_configs")
         if (!dir.exists()) dir.mkdirs()
@@ -593,7 +656,10 @@ object GeckoConfigBuilder {
         writeActiveLocalesFile(filesDir, orderedLocales)
 
         val file = File(dir, "${profile.id}.yaml")
-        file.writeText(buildYaml(profile, payload, profileDir, physicalWidthPx), Charsets.UTF_8)
+        file.writeText(
+            buildYaml(profile, payload, profileDir, physicalWidthPx, isDebugBuild),
+            Charsets.UTF_8
+        )
         return file
     }
 

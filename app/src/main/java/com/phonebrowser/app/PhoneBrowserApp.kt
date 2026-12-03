@@ -43,6 +43,9 @@ class PhoneBrowserApp : Application() {
             proxyManager = ProxyManager(repository)
             slotManager = BrowserSlotManager(this, repository, proxyManager)
             prerequisiteMonitor = ProxyPrerequisiteMonitor(this, repository)
+            prerequisiteMonitor.onNetworkEnvironmentChanged = {
+                proxyManager.bumpNetworkEpoch()
+            }
             updateManager = AppUpdateManager(this)
         } else if (processName.contains(":browser") || processName.contains(":tab")) {
             applyActiveProfileLocalesForChildProcess()

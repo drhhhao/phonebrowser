@@ -13,9 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +39,7 @@ import com.phonebrowser.app.proxy.ProxyPrerequisiteMonitor
 import com.phonebrowser.app.proxy.ProxyPrerequisiteState
 import com.phonebrowser.app.proxy.VpnCheckState
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
 import com.phonebrowser.app.ui.theme.DiamondAmber
 import com.phonebrowser.app.ui.theme.DiamondAmberSoft
@@ -328,7 +326,7 @@ fun ProxyPrerequisiteSheet(
                     VertexSoftSkyButton(
                         text = if (working || state.isChecking) "检测中..." else "重新检测",
                         loading = working || state.isChecking,
-                        icon = Icons.Outlined.NetworkCheck,
+                        icon = AppIcons.NetworkCheck,
                         onClick = {
                             scope.launch {
                                 working = true
@@ -346,7 +344,7 @@ fun ProxyPrerequisiteSheet(
                     VertexPrimaryButton(
                         text = if (working || state.isChecking) "检测中..." else "重新检测",
                         loading = working || state.isChecking,
-                        icon = Icons.Outlined.NetworkCheck,
+                        icon = AppIcons.NetworkCheck,
                         onClick = {
                             scope.launch {
                                 working = true
@@ -365,7 +363,7 @@ fun ProxyPrerequisiteSheet(
                 if (onOpenPreProxySettings != null) {
                     VertexSecondaryButton(
                         text = "配置链式代理",
-                        icon = Icons.Outlined.Settings,
+                        icon = AppIcons.Settings,
                         onClick = { dismissAnimated { onOpenPreProxySettings() } },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(vertical = 10.dp)

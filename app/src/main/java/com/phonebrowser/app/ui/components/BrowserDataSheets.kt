@@ -24,19 +24,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -68,6 +55,7 @@ import com.phonebrowser.app.data.model.RoxyUtils
 import com.phonebrowser.app.data.model.SavedLoginEntry
 import com.phonebrowser.app.data.storage.ProfileBrowserDataStore
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
 import com.phonebrowser.app.ui.theme.AtelierSerifFamily
 import com.phonebrowser.app.ui.theme.DiamondAmber
@@ -150,7 +138,7 @@ private fun SheetHeaderRow(
                 .clickable(onClick = onDismiss),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = InkSecondary, modifier = Modifier.size(16.dp))
+            Icon(AppIcons.Close, contentDescription = "关闭", tint = InkSecondary, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -171,7 +159,7 @@ private fun SheetSearchBar(
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Outlined.Search, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(16.dp))
+        Icon(AppIcons.Search, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
@@ -188,7 +176,7 @@ private fun SheetSearchBar(
         }
         if (value.isNotEmpty()) {
             Icon(
-                imageVector = Icons.Outlined.Close,
+                imageVector = AppIcons.Close,
                 contentDescription = "清空",
                 tint = InkTertiary,
                 modifier = Modifier
@@ -285,7 +273,7 @@ fun BrowserHistorySheet(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Outlined.History, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(24.dp))
+                        Icon(AppIcons.History, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(24.dp))
                         Text(
                             text = if (entries.isEmpty()) "暂无浏览历史" else "无匹配历史记录",
                             color = InkSecondary,
@@ -363,7 +351,7 @@ fun BrowserHistorySheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Close,
+                                        imageVector = AppIcons.Close,
                                         contentDescription = "删除记录",
                                         tint = InkTertiary,
                                         modifier = Modifier.size(14.dp)
@@ -457,7 +445,7 @@ fun BookmarkManagerSheet(
                 if (normalizedCurrentUrl.isNotBlank() && scopeTab == 0) {
                     VertexSoftSkyButton(
                         text = if (isCurrentBookmarked) "取消收藏" else "收藏当前页",
-                        icon = Icons.Outlined.Star,
+                        icon = AppIcons.Star,
                         onClick = {
                             val updated = if (isCurrentBookmarked) {
                                 profileBookmarks.filterNot {
@@ -486,7 +474,7 @@ fun BookmarkManagerSheet(
                 if (canEditActive) {
                     VertexSecondaryButton(
                         text = "添加",
-                        icon = Icons.Outlined.Add,
+                        icon = AppIcons.Add,
                         onClick = {
                             showAddForm = !showAddForm
                             if (showAddForm) showImportForm = false
@@ -496,7 +484,7 @@ fun BookmarkManagerSheet(
                     )
                     VertexSecondaryButton(
                         text = "批量导入",
-                        icon = Icons.Outlined.FileDownload,
+                        icon = AppIcons.FileDownload,
                         onClick = {
                             showImportForm = !showImportForm
                             if (showImportForm) showAddForm = false
@@ -694,7 +682,7 @@ fun BookmarkManagerSheet(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Outlined.BookmarkBorder, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(24.dp))
+                        Icon(AppIcons.BookmarkBorder, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(24.dp))
                         Text(
                             text = if (scopeTab == 0) "暂无窗口书签" else "暂无全局书签",
                             color = InkSecondary,
@@ -790,7 +778,7 @@ fun BookmarkManagerSheet(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            imageVector = AppIcons.DeleteOutline,
                                             contentDescription = "删除书签",
                                             tint = InkTertiary,
                                             modifier = Modifier.size(16.dp)
@@ -940,7 +928,7 @@ fun BrowserPasswordsSheet(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = if (showAccountPass) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        imageVector = if (showAccountPass) AppIcons.VisibilityOff else AppIcons.Visibility,
                                         contentDescription = "显隐密码",
                                         tint = InkTertiary,
                                         modifier = Modifier
@@ -1004,7 +992,7 @@ fun BrowserPasswordsSheet(
                 if (!forbidSavePassword) {
                     VertexSecondaryButton(
                         text = "新增",
-                        icon = Icons.Outlined.Add,
+                        icon = AppIcons.Add,
                         onClick = { showAddForm = !showAddForm },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)
                     )
@@ -1082,7 +1070,7 @@ fun BrowserPasswordsSheet(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Outlined.Key, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(22.dp))
+                        Icon(AppIcons.Key, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(22.dp))
                         Text(
                             text = if (savedLogins.isEmpty()) "暂无已保存密码" else "无匹配凭据",
                             color = InkSecondary,
@@ -1156,7 +1144,7 @@ fun BrowserPasswordsSheet(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = if (revealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            imageVector = if (revealed) AppIcons.VisibilityOff else AppIcons.Visibility,
                                             contentDescription = "显隐密码",
                                             tint = InkSecondary,
                                             modifier = Modifier.size(15.dp)
@@ -1170,7 +1158,7 @@ fun BrowserPasswordsSheet(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.ContentCopy,
+                                            imageVector = AppIcons.ContentCopy,
                                             contentDescription = "复制密码",
                                             tint = VertexSky,
                                             modifier = Modifier.size(15.dp)
@@ -1184,7 +1172,7 @@ fun BrowserPasswordsSheet(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            imageVector = AppIcons.DeleteOutline,
                                             contentDescription = "删除密码",
                                             tint = InkTertiary,
                                             modifier = Modifier.size(15.dp)

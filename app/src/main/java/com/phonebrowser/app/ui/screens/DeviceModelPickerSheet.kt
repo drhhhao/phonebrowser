@@ -23,13 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Casino
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -58,6 +51,7 @@ import com.phonebrowser.app.ui.components.InsetDivider
 import com.phonebrowser.app.ui.components.SwissCard
 import com.phonebrowser.app.ui.components.VertexSecondaryButton
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
 import com.phonebrowser.app.ui.theme.AtelierSerifFamily
 import com.phonebrowser.app.ui.theme.DiamondAmber
@@ -151,7 +145,7 @@ fun DeviceModelPickerSheet(
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = InkSecondary, modifier = Modifier.size(16.dp))
+                    Icon(AppIcons.Close, contentDescription = "关闭", tint = InkSecondary, modifier = Modifier.size(16.dp))
                 }
             }
 
@@ -166,7 +160,7 @@ fun DeviceModelPickerSheet(
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.Search, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(17.dp))
+                Icon(AppIcons.Search, contentDescription = null, tint = InkTertiary, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(8.dp))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (searchQuery.isEmpty()) {
@@ -183,7 +177,7 @@ fun DeviceModelPickerSheet(
                 }
                 if (searchQuery.isNotEmpty()) {
                     Icon(
-                        Icons.Outlined.Close,
+                        AppIcons.Close,
                         contentDescription = "清除",
                         tint = InkTertiary,
                         modifier = Modifier
@@ -282,7 +276,7 @@ fun DeviceModelPickerSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Smartphone,
+                                    imageVector = AppIcons.Smartphone,
                                     contentDescription = null,
                                     tint = when {
                                         isDisabled -> Color(0xFFBDBDBD)
@@ -375,7 +369,7 @@ fun DeviceModelPickerSheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Lock,
+                                        imageVector = AppIcons.Lock,
                                         contentDescription = "已禁用",
                                         tint = Color(0xFFB0B0B0),
                                         modifier = Modifier.size(11.5.dp)
@@ -391,7 +385,7 @@ fun DeviceModelPickerSheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (isSelected) {
-                                        Icon(Icons.Outlined.Check, contentDescription = null, tint = PaperWhite, modifier = Modifier.size(14.dp))
+                                        Icon(AppIcons.Check, contentDescription = null, tint = PaperWhite, modifier = Modifier.size(14.dp))
                                     }
                                 }
                             }
@@ -422,7 +416,7 @@ fun DeviceModelPickerSheet(
                 }
                 VertexSecondaryButton(
                     text = "随机机型",
-                    icon = Icons.Outlined.Casino,
+                    icon = AppIcons.Casino,
                     onClick = {
                         onRandomDevice()
                         onDismiss()

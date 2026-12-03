@@ -195,7 +195,13 @@ data class ProfileProxyBinding(
     val disableQuic: Boolean = true,
     val ipType: ProxyIpType = ProxyIpType.IPV4,
     val checkChannel: IpCheckChannel = IpCheckChannel.IPWHO_IS,
-    val lastExitIp: ExitIpInfo? = null
+    val lastExitIp: ExitIpInfo? = null,
+    val poolSessionOverrideUser: String = "",
+    val poolSessionOverridePass: String = "",
+    val poolSessionOverrideNodeId: String = "",
+    val pinnedEndpoint: ResolvedProxyEndpoint? = null,
+    val pinnedEndpointPoolId: String = "",
+    val rotateOnLaunchEnabled: Boolean = false
 )
 
 @Serializable
@@ -457,6 +463,155 @@ data class AppBackupBundle(
     val dynamicTemplates: List<DynamicProxyTemplate> = emptyList(),
     val dynamicApiPools: List<DynamicApiPool> = emptyList(),
     val globalBookmarks: List<BookmarkItem> = emptyList()
+)
+
+@Serializable
+enum class WorkspaceContainerState(val label: String) {
+    ACTIVE("使用中"),
+    SUSPENDED("已挂起"),
+    CLOSED("已关闭")
+}
+
+@Serializable
+enum class ContainerLaunchMode {
+    COLD_OPEN,
+    WORKSPACE_RESUME
+}
+
+@Serializable
+enum class IpCollisionLevel(val label: String) {
+    NONE("零关联"),
+    SAME_CIDR24("同C段"),
+    MULTI_DIRECT("双直连"),
+    EXACT_IP("同IP")
+}
+
+@Serializable
+data class WorkspaceEntry(
+    val profileId: String = "",
+    val profileName: String = "",
+    val state: WorkspaceContainerState = WorkspaceContainerState.SUSPENDED,
+    val slotIndex: Int = 0,
+    val localPort: Int = -1,
+    val lockedExitIp: String = "",
+    val lockedCountryCode: String = "",
+    val lockedCity: String = "",
+    val lockedLatencyMs: Long = -1L,
+    val isDirect: Boolean = false,
+    val openedAt: Long = System.currentTimeMillis(),
+    val lastActiveAt: Long = System.currentTimeMillis(),
+    val suspendedAt: Long = 0L
+)
+
+@Serializable
+data class IpCollisionConflict(
+    val collisionIp: String = "",
+    val targetProfileId: String = "",
+    val targetProfileName: String = "",
+    val targetCountryCode: String = "",
+    val conflictingProfileId: String = "",
+    val conflictingProfileName: String = "",
+    val conflictingState: WorkspaceContainerState = WorkspaceContainerState.SUSPENDED,
+    val conflictingCountryCode: String = "",
+    val message: String = ""
+)
+
+@Serializable
+data class WorkspaceIsolationReport(
+    val workspaceCount: Int = 0,
+    val activeProfileId: String? = null,
+    val suspendedCount: Int = 0,
+    val hasExactIpCollision: Boolean = false,
+    val sameCidr24ProfileIds: List<String> = emptyList(),
+    val directWorkspaceProfileIds: List<String> = emptyList(),
+    val level: IpCollisionLevel = IpCollisionLevel.NONE,
+    val summary: String = IpCollisionLevel.NONE.label
+)
+
+@Serializable
+data class ContainerSummaryItem(
+    val profileId: String = "",
+    val profileName: String = "",
+    val groupName: String = "",
+    val platform: String = "",
+    val colorHex: Long = 0xFF3B82F6,
+    val workspaceState: WorkspaceContainerState = WorkspaceContainerState.CLOSED,
+    val exitIp: String = "",
+    val countryCode: String = "",
+    val city: String = "",
+    val latencyMs: Long = -1L,
+    val proxyMode: ProxyBindingMode = ProxyBindingMode.DIRECT,
+    val canRotateIpWhenClosed: Boolean = false,
+    val collisionLevel: IpCollisionLevel = IpCollisionLevel.NONE,
+    val collisionHint: String = "",
+    val collidingWithProfileId: String? = null,
+    val collidingWithProfileName: String? = null,
+    val lastActiveAt: Long = 0L,
+    val tabCount: Int = 0
+)
+
+@Serializable
+data class ContainerListResponse(
+    val ok: Boolean = true,
+    val currentProfileId: String = "",
+    val workspaceCount: Int = 0,
+    val workspaceContainers: List<ContainerSummaryItem> = emptyList(),
+    val quickOpenContainers: List<ContainerSummaryItem> = emptyList(),
+    val isolationReport: WorkspaceIsolationReport = WorkspaceIsolationReport(),
+    val lastError: String? = null
+)
+
+@Serializable
+data class SwitchPrecheckResult(
+    val ok: Boolean = true,
+    val targetProfileId: String = "",
+    val launchMode: ContainerLaunchMode = ContainerLaunchMode.COLD_OPEN,
+    val verifiedExitIp: String = "",
+    val verifiedCountryCode: String = "",
+    val verifiedCity: String = "",
+    val conflict: IpCollisionConflict? = null,
+    val warnings: List<String> = emptyList(),
+    val error: String? = null
+)
+
+@Serializable
+enum class SwitchStep(val label: String) {
+    PRECHECKING("预检目标代理与IP"),
+    SUSPENDING_CURRENT("保存会话并清场子进程"),
+    LAUNCHING_TARGET("启动独立指纹引擎"),
+    COMPLETED("切换完成"),
+    BLOCKED("同IP强阻断"),
+    FAILED("切换失败")
+}
+
+@Serializable
+data class SwitchProgressState(
+    val step: SwitchStep = SwitchStep.PRECHECKING,
+    val fromProfileId: String = "",
+    val fromProfileName: String = "",
+    val fromCountryCode: String = "",
+    val toProfileId: String = "",
+    val toProfileName: String = "",
+    val toCountryCode: String = "",
+    val message: String = step.label,
+    val conflict: IpCollisionConflict? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class ControlActionResponse(
+    val ok: Boolean = true,
+    val profileId: String = "",
+    val message: String = "",
+    val conflict: IpCollisionConflict? = null,
+    val lastError: String? = null
+)
+
+data class HardwareFingerprintBucket(
+    val dprBucket: String,
+    val cpuCores: Int,
+    val audioSampleRate: Int,
+    val webglMsaaSamples: Int
 )
 
 fun generateSessionToken(length: Int = 10): String {

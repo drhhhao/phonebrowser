@@ -3,6 +3,7 @@ package com.phonebrowser.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -31,15 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -70,9 +62,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phonebrowser.app.browser.BrowserSlotManager
+import com.phonebrowser.app.browser.ContainerSwitchActivity
+import com.phonebrowser.app.browser.IpCollisionException
 import com.phonebrowser.app.data.model.BrowserProfile
 import com.phonebrowser.app.data.model.DeviceTemplates
+import com.phonebrowser.app.data.model.IpCollisionConflict
+import com.phonebrowser.app.data.model.ProxyBindingMode
 import com.phonebrowser.app.data.model.ProxyProtocol
+import com.phonebrowser.app.data.model.WorkspaceContainerState
 import com.phonebrowser.app.data.storage.ProfileRepository
 import com.phonebrowser.app.proxy.ProxyEngineService
 import com.phonebrowser.app.proxy.ProxyManager
@@ -87,6 +84,7 @@ import com.phonebrowser.app.ui.components.DiamondDot
 import com.phonebrowser.app.ui.components.InsetDivider
 import com.phonebrowser.app.ui.components.InsetDropdownRow
 import com.phonebrowser.app.ui.components.InsetSwitchRow
+import com.phonebrowser.app.ui.components.IpCollisionBlockSheet
 import com.phonebrowser.app.ui.components.ProxyPrerequisiteSheet
 import com.phonebrowser.app.ui.components.SwissCard
 import com.phonebrowser.app.ui.components.SwissGroupHeader
@@ -97,6 +95,7 @@ import com.phonebrowser.app.ui.components.VertexSoftSkyButton
 import com.phonebrowser.app.ui.components.formatByteCount
 import com.phonebrowser.app.ui.components.springClickable
 import com.phonebrowser.app.ui.theme.Alabaster
+import com.phonebrowser.app.ui.theme.AppIcons
 import com.phonebrowser.app.ui.theme.AtelierMonoFamily
 import com.phonebrowser.app.ui.theme.AtelierSerifFamily
 import com.phonebrowser.app.ui.theme.DiamondEmerald
@@ -138,8 +137,42 @@ fun MonitorScreen(
         mutableStateOf(preProxyUrl.ifBlank { ProfileRepository.DEFAULT_PRE_PROXY_URL })
     }
     var checkingPrereq by remember { mutableStateOf(false) }
+    var launchingAudit by remember { mutableStateOf(false) }
     var showPrerequisiteSheet by remember { mutableStateOf(false) }
     var pendingAuditLaunch by remember { mutableStateOf<Pair<BrowserProfile, String>?>(null) }
+    var blockedAuditConflict by remember { mutableStateOf<Pair<IpCollisionConflict, String>?>(null) }
+
+    val executeAuditLaunch: (BrowserProfile, String) -> Unit = { chosen, siteUrl ->
+        slotManager.reconcileProcessState()
+        val liveActiveId = slotManager.workspace.value
+            .firstOrNull { it.state == WorkspaceContainerState.ACTIVE }?.profileId
+            ?: slotManager.slots.value.firstOrNull { it.profileId != null }?.profileId
+        if (liveActiveId != null && liveActiveId != chosen.id) {
+            val switchIntent = Intent(context, ContainerSwitchActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(ContainerSwitchActivity.EXTRA_TARGET_PROFILE_ID, chosen.id)
+                putExtra(ContainerSwitchActivity.EXTRA_OVERRIDE_URL, siteUrl)
+                putExtra(ContainerSwitchActivity.EXTRA_FROM_BROWSER, false)
+            }
+            context.startActivity(switchIntent)
+        } else {
+            scope.launch {
+                launchingAudit = true
+                try {
+                    val res = slotManager.launchProfile(context, chosen, overrideUrl = siteUrl)
+                    res.onFailure { err ->
+                        if (err is IpCollisionException) {
+                            blockedAuditConflict = err.conflict to siteUrl
+                        } else {
+                            Toast.makeText(context, err.message ?: "启动失败", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } finally {
+                    launchingAudit = false
+                }
+            }
+        }
+    }
     var selectedAuditProfileId by remember(profiles) { mutableStateOf(profiles.firstOrNull()?.id.orEmpty()) }
     var showImportBackupDialog by remember { mutableStateOf(false) }
     var backupImportText by remember { mutableStateOf("") }
@@ -364,39 +397,19 @@ fun MonitorScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(Alabaster)
-                                                .border(1.dp, SwissLine, RoundedCornerShape(9.dp))
-                                                .springClickable(haptic = true) {
-                                                    scope.launch {
-                                                        val resp = proxyManager.rotateActiveProfileIp(t.profileId)
-                                                        Toast.makeText(
-                                                            context,
-                                                            if (resp.ok) "已切换 ${resp.exitIp}" else "失败: ${resp.lastError}",
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
-                                                    }
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(Icons.Outlined.Sync, contentDescription = "热换IP", tint = InkSecondary, modifier = Modifier.size(15.dp))
-                                        }
-                                        VertexSecondaryButton(
-                                            text = "断开",
-                                            textColor = DiamondRose,
-                                            borderColor = DiamondRoseBorder,
-                                            containerColor = DiamondRoseSoft,
-                                            onClick = {
-                                                proxyManager.stopTunnel(t.profileId)
-                                                slotManager.releaseSlot(t.profileId, t.slotIndex)
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
-                                        )
-                                    }
+                                    VertexSecondaryButton(
+                                        text = "断开",
+                                        textColor = DiamondRose,
+                                        borderColor = DiamondRoseBorder,
+                                        containerColor = DiamondRoseSoft,
+                                        onClick = {
+                                            scope.launch {
+                                                slotManager.closeProfileCompletely(t.profileId)
+                                                Toast.makeText(context, "已关闭 ${t.profileName} 并断开隧道", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
+                                    )
                                 }
                             }
                         }
@@ -442,18 +455,22 @@ fun MonitorScreen(
                                 }
                                 VertexSecondaryButton(
                                     text = shortName,
+                                    enabled = !launchingAudit,
                                     onClick = {
+                                        if (launchingAudit) return@VertexSecondaryButton
                                         scope.launch {
-                                            val check = prerequisiteMonitor.checkNow(showCheckingIndicator = false)
+                                            launchingAudit = true
+                                            val check = try {
+                                                prerequisiteMonitor.checkNow(showCheckingIndicator = false)
+                                            } finally {
+                                                launchingAudit = false
+                                            }
                                             if (!check.isSatisfied) {
                                                 pendingAuditLaunch = chosen to siteUrl
                                                 showPrerequisiteSheet = true
                                                 return@launch
                                             }
-                                            val res = slotManager.launchProfile(context, chosen, overrideUrl = siteUrl)
-                                            res.onFailure { err ->
-                                                Toast.makeText(context, err.message ?: "启动失败", Toast.LENGTH_LONG).show()
-                                            }
+                                            executeAuditLaunch(chosen, siteUrl)
                                         }
                                     },
                                     shape = CircleShape,
@@ -566,7 +583,7 @@ fun MonitorScreen(
                         VertexSoftSkyButton(
                             text = if (checkingPrereq || prereqState.isChecking) "检测中" else "检测",
                             loading = checkingPrereq || prereqState.isChecking,
-                            icon = Icons.Outlined.NetworkCheck,
+                            icon = AppIcons.NetworkCheck,
                             onClick = {
                                 scope.launch {
                                     checkingPrereq = true
@@ -716,7 +733,7 @@ fun MonitorScreen(
                 ) {
                     VertexSecondaryButton(
                         text = "导出备份",
-                        icon = Icons.Outlined.FileUpload,
+                        icon = AppIcons.FileUpload,
                         onClick = {
                             val jsonStr = repository.exportBackupJson()
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -728,7 +745,7 @@ fun MonitorScreen(
                     )
                     VertexSecondaryButton(
                         text = "恢复备份",
-                        icon = Icons.Outlined.FileDownload,
+                        icon = AppIcons.FileDownload,
                         onClick = {
                             backupImportText = ""
                             showImportBackupDialog = true
@@ -743,24 +760,35 @@ fun MonitorScreen(
                 ) {
                     VertexSecondaryButton(
                         text = "清空缓存",
-                        icon = Icons.Outlined.CleaningServices,
+                        icon = AppIcons.CleaningServices,
                         onClick = {
-                            repository.clearAllBrowserCaches()
-                            Toast.makeText(context, "已清空全部缓存", Toast.LENGTH_SHORT).show()
+                            scope.launch {
+                                slotManager.clearAllBrowserCachesSafely()
+                                Toast.makeText(context, "已安全关闭容器并清空全部缓存", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(vertical = 10.dp)
                     )
                     VertexSecondaryButton(
                         text = "停止隧道",
-                        icon = Icons.Outlined.StopCircle,
+                        icon = AppIcons.StopCircle,
                         textColor = DiamondRose,
                         borderColor = DiamondRoseBorder,
                         containerColor = DiamondRoseSoft,
                         onClick = {
-                            ProxyEngineService.stopAll(context)
-                            slots.forEach { if (it.profileId != null) slotManager.releaseSlot(it.profileId, it.slotIndex) }
-                            Toast.makeText(context, "已停止全部隧道", Toast.LENGTH_SHORT).show()
+                            scope.launch {
+                                val idsToClose = (
+                                    slotManager.workspace.value.map { it.profileId } +
+                                        slots.mapNotNull { it.profileId } +
+                                        snapshot.activeTunnels.map { it.profileId }
+                                    ).distinct()
+                                idsToClose.forEach { pid ->
+                                    slotManager.closeProfileCompletely(pid)
+                                }
+                                ProxyEngineService.stopAll(context)
+                                Toast.makeText(context, "已安全关闭容器并停止全部隧道", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(vertical = 10.dp)
@@ -898,7 +926,7 @@ fun MonitorScreen(
                             }
                             VertexSoftSkyButton(
                                 text = btnLabel,
-                                icon = Icons.Outlined.SystemUpdateAlt,
+                                icon = AppIcons.SystemUpdateAlt,
                                 onClick = { updateManager.openUpdateSheet() },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             )
@@ -906,7 +934,7 @@ fun MonitorScreen(
                             VertexSecondaryButton(
                                 text = if (updateState.isChecking) "检测中" else "检查更新",
                                 enabled = !updateState.isChecking,
-                                icon = Icons.Outlined.Refresh,
+                                icon = AppIcons.Refresh,
                                 onClick = {
                                     scope.launch {
                                         when (val res = updateManager.checkNowManual()) {
@@ -1066,14 +1094,57 @@ fun MonitorScreen(
                 {
                     showPrerequisiteSheet = false
                     pendingAuditLaunch = null
-                    scope.launch {
-                        val res = slotManager.launchProfile(context, chosen, overrideUrl = siteUrl)
-                        res.onFailure { err ->
+                    executeAuditLaunch(chosen, siteUrl)
+                }
+            }
+        )
+    }
+
+    blockedAuditConflict?.let { (conflict, siteUrl) ->
+        val targetProf = remember(conflict.targetProfileId, profiles) {
+            repository.getProfile(conflict.targetProfileId)
+        }
+        val targetCanRotate = remember(targetProf) {
+            targetProf?.let { proxyManager.canRotateProfileIp(it) } ?: false
+        }
+        val targetProxyLabel = when (targetProf?.proxyBinding?.mode) {
+            ProxyBindingMode.DIRECT -> "直连"
+            ProxyBindingMode.DYNAMIC_TEMPLATE,
+            ProxyBindingMode.DYNAMIC_API_POOL -> "动态住宅"
+            ProxyBindingMode.MANUAL,
+            ProxyBindingMode.POOL_NODE -> if (targetCanRotate) "动态住宅" else "静态节点"
+            null -> "目标容器"
+        }
+        val peerTabs = remember(conflict.conflictingProfileId) {
+            slotManager.getProfileTabCount(conflict.conflictingProfileId).coerceAtLeast(1)
+        }
+
+        IpCollisionBlockSheet(
+            conflict = conflict,
+            targetProxyLabel = targetProxyLabel,
+            conflictingTabCount = peerTabs,
+            reassuranceText = "当前容器运行不受影响",
+            secondaryButtonText = "暂不开启",
+            onForceCloseAndSwitch = {
+                blockedAuditConflict = null
+                val target = repository.getProfile(conflict.targetProfileId) ?: return@IpCollisionBlockSheet
+                scope.launch {
+                    val res = slotManager.launchProfile(
+                        callerContext = context,
+                        profile = target,
+                        overrideUrl = siteUrl,
+                        forceCloseConflictProfileId = conflict.conflictingProfileId
+                    )
+                    res.onFailure { err ->
+                        if (err is IpCollisionException) {
+                            blockedAuditConflict = err.conflict to siteUrl
+                        } else {
                             Toast.makeText(context, err.message ?: "启动失败", Toast.LENGTH_LONG).show()
                         }
                     }
                 }
-            }
+            },
+            onReturnToCurrent = { blockedAuditConflict = null }
         )
     }
 }

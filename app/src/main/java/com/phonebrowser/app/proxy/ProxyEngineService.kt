@@ -30,7 +30,7 @@ class ProxyEngineService : Service() {
         when (intent?.action) {
             ACTION_STOP_ALL -> {
                 PhoneBrowserApp.instance.proxyManager.stopAllTunnels()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -42,10 +42,23 @@ class ProxyEngineService : Service() {
                 } else {
                     0
                 }
+                // Always satisfy Android's foreground-service contract first whenever started via
+                // startForegroundService(), then self-stop using startId so a newer queued start
+                // command is never cancelled or stripped of foreground status.
                 ServiceCompat.startForeground(this, NOTIF_ID, notif, serviceType)
+                if (activeCount == 0 && !PhoneBrowserApp.instance.slotManager.shouldKeepProxyServiceAlive()) {
+                    if (stopSelfResult(startId)) {
+                        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    }
+                }
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -99,11 +112,17 @@ class ProxyEngineService : Service() {
             }
         }
 
-        fun stopAll(context: Context) {
-            val intent = Intent(context, ProxyEngineService::class.java).apply {
-                action = ACTION_STOP_ALL
+        fun stop(context: Context) {
+            runCatching {
+                context.stopService(Intent(context, ProxyEngineService::class.java))
             }
-            context.startService(intent)
+        }
+
+        fun stopAll(context: Context) {
+            runCatching {
+                PhoneBrowserApp.instance.proxyManager.stopAllTunnels()
+            }
+            stop(context)
         }
     }
 }

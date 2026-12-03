@@ -3,23 +3,31 @@ package com.phonebrowser.app.proxy
 import com.phonebrowser.app.data.model.AutoOrCustomMode
 import com.phonebrowser.app.data.model.BookmarkItem
 import com.phonebrowser.app.data.model.BrowserProfile
+import com.phonebrowser.app.data.model.ContainerListResponse
+import com.phonebrowser.app.data.model.ControlActionResponse
 import com.phonebrowser.app.data.model.DeviceTemplates
 import com.phonebrowser.app.data.model.DisplayLanguageMode
+import com.phonebrowser.app.data.model.DynamicApiPool
 import com.phonebrowser.app.data.model.ExitIpInfo
 import com.phonebrowser.app.data.model.GeoSpoofMode
+import com.phonebrowser.app.data.model.IpCheckChannel
+import com.phonebrowser.app.data.model.ProfileProxyBinding
 import com.phonebrowser.app.data.model.ProxyBindingMode
+import com.phonebrowser.app.data.model.ProxyNode
 import com.phonebrowser.app.data.model.ResolvedProxyEndpoint
 import com.phonebrowser.app.data.model.RoxyUtils
 import com.phonebrowser.app.data.model.RuntimePayloadForExtension
-import com.phonebrowser.app.data.model.SessionRotationMode
 import com.phonebrowser.app.data.model.WebRtcMode
 import com.phonebrowser.app.data.model.generateSessionToken
 import com.phonebrowser.app.data.storage.ProfileBrowserDataStore
 import com.phonebrowser.app.data.storage.ProfileRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +44,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 data class ActiveTunnelInfo(
     val profileId: String,
@@ -62,10 +71,47 @@ data class ProxyEngineSnapshot(
 /**
  * Central proxy & dynamic IP runtime coordinator living in the main app process.
  */
-class ProxyManager(private val repository: ProfileRepository) {
+class ProxyManager internal constructor(
+    private val repository: ProfileRepository,
+    private val endpointChecker: suspend (ResolvedProxyEndpoint, IpCheckChannel) -> ExitIpInfo =
+        { ep, ch -> ProxyChecker.checkEndpoint(ep, ch) },
+    private val refreshWebhookTrigger: suspend (String) -> Result<String> =
+        { url -> DynamicIpFetcher.triggerRefreshWebhook(url) },
+    private val apiPoolFetcher: suspend (DynamicApiPool) -> Result<ResolvedProxyEndpoint> =
+        { pool -> DynamicIpFetcher.fetchFromApiPool(pool) },
+    private val webhookPostDelayMs: Long = 1_200L,
+    private val webhookRetryDelayMs: Long = 1_800L,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val precheckCacheTtlMs: Long = DEFAULT_PRECHECK_CACHE_TTL_MS,
+    private val prewarmMinIntervalMs: Long = DEFAULT_PREWARM_MIN_INTERVAL_MS
+) {
+
+    constructor(repository: ProfileRepository) : this(
+        repository = repository,
+        endpointChecker = { ep, ch -> ProxyChecker.checkEndpoint(ep, ch) },
+        refreshWebhookTrigger = { url -> DynamicIpFetcher.triggerRefreshWebhook(url) },
+        apiPoolFetcher = { pool -> DynamicIpFetcher.fetchFromApiPool(pool) },
+        webhookPostDelayMs = 1_200L,
+        webhookRetryDelayMs = 1_800L,
+        clock = System::currentTimeMillis,
+        precheckCacheTtlMs = DEFAULT_PRECHECK_CACHE_TTL_MS,
+        prewarmMinIntervalMs = DEFAULT_PREWARM_MIN_INTERVAL_MS
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
+    private data class PrecheckCacheKey(
+        val profileId: String,
+        val endpointSignature: String,
+        val checkChannel: IpCheckChannel,
+        val networkEpoch: Long
+    )
+
+    private data class PrecheckCacheEntry(
+        val exitIp: ExitIpInfo,
+        val cachedAtMs: Long
+    )
 
     private data class ProfileTunnelSession(
         val profileId: String,
@@ -77,30 +123,290 @@ class ProxyManager(private val repository: ProfileRepository) {
         @Volatile var nextAutoRotateAt: Long = 0L
     )
 
+    private data class RotationCandidate(
+        val endpoint: ResolvedProxyEndpoint,
+        val expectedMode: ProxyBindingMode,
+        val applyBindingPatch: (ProfileProxyBinding) -> ProfileProxyBinding,
+        val usedWebhook: Boolean = false,
+        val previousIp: String = "",
+        val fetchedApiPool: DynamicApiPool? = null
+    )
+
     private val sessions = ConcurrentHashMap<String, ProfileTunnelSession>()
     private val rotateMutexes = ConcurrentHashMap<String, Mutex>()
+    private val networkEpoch = AtomicLong(1L)
+    private val profileMutationGens = ConcurrentHashMap<String, AtomicLong>()
+    private val precheckCache = ConcurrentHashMap<PrecheckCacheKey, PrecheckCacheEntry>()
+    private val inFlightPrewarms = ConcurrentHashMap<PrecheckCacheKey, Deferred<ExitIpInfo?>>()
+    private val lastPrewarmAttemptAtMs = ConcurrentHashMap<String, Long>()
     private val logsBuffer = mutableListOf<RotationLogEntry>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     val controlToken: String = UUID.randomUUID().toString().replace("-", "")
+    @Volatile
     private var controlServer: ProxyControlServer? = null
 
     private val _snapshot = MutableStateFlow(ProxyEngineSnapshot())
     val snapshot: StateFlow<ProxyEngineSnapshot> = _snapshot.asStateFlow()
 
+    init {
+        repository.onProxyConfigMutated = { mutatedProfileId ->
+            if (mutatedProfileId == null) {
+                bumpNetworkEpoch()
+            } else {
+                invalidatePrecheckCache(mutatedProfileId)
+            }
+        }
+    }
+
+    /**
+     * Increments [networkEpoch] and drops all short-TTL precheck cache entries + in-flight prewarms.
+     * Invoked whenever network/VPN/chained-proxy prerequisites or shared proxy records change.
+     */
+    fun bumpNetworkEpoch(): Long {
+        val next = networkEpoch.incrementAndGet()
+        precheckCache.clear()
+        lastPrewarmAttemptAtMs.clear()
+        cancelAllPrewarms()
+        return next
+    }
+
+    fun currentNetworkEpoch(): Long = networkEpoch.get()
+
+    /**
+     * Invalidates short-TTL precheck cache entries for [profileId] (or globally when null).
+     */
+    fun invalidatePrecheckCache(profileId: String? = null) {
+        if (profileId.isNullOrBlank()) {
+            bumpNetworkEpoch()
+            return
+        }
+        profileMutationGens.computeIfAbsent(profileId) { AtomicLong(0L) }.incrementAndGet()
+        precheckCache.keys.removeIf { it.profileId == profileId }
+        lastPrewarmAttemptAtMs.remove(profileId)
+        inFlightPrewarms.entries.forEach { (key, deferred) ->
+            if (key.profileId == profileId) {
+                if (inFlightPrewarms.remove(key, deferred)) {
+                    deferred.cancel()
+                }
+            }
+        }
+    }
+
+    private fun cancelAllPrewarms() {
+        val snapshot = inFlightPrewarms.entries.toList()
+        inFlightPrewarms.clear()
+        snapshot.forEach { (_, deferred) -> deferred.cancel() }
+    }
+
+    private fun profileMutationGen(profileId: String): Long =
+        profileMutationGens.computeIfAbsent(profileId) { AtomicLong(0L) }.get()
+
+    private fun buildPrecheckCacheKey(
+        profileId: String,
+        endpoint: ResolvedProxyEndpoint,
+        checkChannel: IpCheckChannel,
+        epoch: Long
+    ): PrecheckCacheKey = PrecheckCacheKey(
+        profileId = profileId,
+        endpointSignature = computeEndpointSignature(endpoint, UpstreamDialer.globalPreProxy),
+        checkChannel = checkChannel,
+        networkEpoch = epoch
+    )
+
+    private fun getFreshPrecheckCache(key: PrecheckCacheKey, nowMs: Long): ExitIpInfo? {
+        if (precheckCacheTtlMs <= 0L) return null
+        val entry = precheckCache[key] ?: return null
+        val age = nowMs - entry.cachedAtMs
+        if (age in 0L until precheckCacheTtlMs && entry.exitIp.isSuccess) {
+            return entry.exitIp
+        }
+        precheckCache.remove(key, entry)
+        return null
+    }
+
+    private fun storePrecheckCacheIfUnchanged(
+        key: PrecheckCacheKey,
+        expectedEpoch: Long,
+        expectedProfileGen: Long,
+        exitIp: ExitIpInfo
+    ) {
+        if (!exitIp.isSuccess || precheckCacheTtlMs <= 0L) return
+        if (networkEpoch.get() != expectedEpoch) return
+        if (profileMutationGen(key.profileId) != expectedProfileGen) return
+        val now = clock()
+        if (precheckCache.size > 32) {
+            precheckCache.entries.removeIf { (_, v) -> (now - v.cachedAtMs) !in 0L until precheckCacheTtlMs }
+        }
+        precheckCache[key] = PrecheckCacheEntry(exitIp = exitIp, cachedAtMs = now)
+    }
+
+    private suspend fun awaitCoalescedPrewarm(
+        key: PrecheckCacheKey,
+        expectedEpoch: Long,
+        expectedProfileGen: Long
+    ): ExitIpInfo? {
+        val inFlight = inFlightPrewarms[key] ?: return null
+        val res = runCatching { inFlight.await() }.getOrNull() ?: return null
+        if (!res.isSuccess) return null
+        if (networkEpoch.get() != expectedEpoch) return null
+        if (profileMutationGen(key.profileId) != expectedProfileGen) return null
+        // Strictly require a fresh, un-invalidated cache entry under the current clock
+        return getFreshPrecheckCache(key, clock())
+    }
+
+    /**
+     * Strictly read-only endpoint resolution used ONLY by background prewarming.
+     * NEVER mutates SQLite, NEVER triggers webhooks, NEVER generates sticky session tokens,
+     * and NEVER fetches from a `DYNAMIC_API_POOL` (zero quota consumption).
+     */
+    internal fun resolveExistingEndpointReadOnly(profile: BrowserProfile): ResolvedProxyEndpoint? {
+        val b = profile.proxyBinding
+        return when (b.mode) {
+            ProxyBindingMode.DIRECT -> ResolvedProxyEndpoint(isDirect = true, sourceLabel = "直连")
+            ProxyBindingMode.MANUAL -> {
+                if (b.host.isBlank() || b.port !in 1..65535) null
+                else ResolvedProxyEndpoint(
+                    protocol = b.protocol,
+                    host = b.host.trim(),
+                    port = b.port,
+                    username = b.username,
+                    password = b.password,
+                    refreshUrl = b.refreshUrl,
+                    isDirect = false,
+                    sourceLabel = "手动:${b.host}:${b.port}"
+                )
+            }
+            ProxyBindingMode.POOL_NODE -> {
+                val node = repository.getProxyNode(b.poolNodeId) ?: return null
+                val (effectiveUser, effectivePass) = resolveEffectivePoolCredentials(b, node)
+                node.toEndpoint().copy(username = effectiveUser, password = effectivePass)
+                    .takeIf { it.isValid }
+            }
+            ProxyBindingMode.DYNAMIC_TEMPLATE -> {
+                if (b.templateSessionId.isBlank()) return null
+                val tpl = repository.getDynamicTemplate(b.dynamicTemplateId) ?: return null
+                ProxyParser.buildFromDynamicTemplate(
+                    template = tpl,
+                    binding = b,
+                    forceNewSession = false,
+                    lockSession = true
+                ).takeIf { it.isValid }
+            }
+            ProxyBindingMode.DYNAMIC_API_POOL -> {
+                val pool = repository.getDynamicApiPool(b.dynamicApiPoolId) ?: return null
+                val pinnedMatchesPool = b.pinnedEndpointPoolId.isBlank() || b.pinnedEndpointPoolId == pool.id
+                val pinned = if (pinnedMatchesPool) b.pinnedEndpoint else null
+                val now = clock()
+                if (pinned != null &&
+                    pinned.isValid &&
+                    (pinned.expiresAt == 0L || pinned.expiresAt > now + 10_000L)
+                ) {
+                    pinned
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    /**
+     * Triggers rate-limited background exit-IP prechecks for up to [maxCount] recently-active
+     * `SUSPENDED` workspace containers (strictly read-only: never touches `CLOSED` containers,
+     * never rotates IPs, and never fetches from `DYNAMIC_API_POOL`).
+     *
+     * Returns the list of launched prewarm jobs (primarily useful for deterministic tests).
+     */
+    internal fun prewarmSuspendedContainers(
+        suspendedProfiles: List<BrowserProfile>,
+        maxCount: Int = MAX_PREWARM_CONTAINERS
+    ): List<Deferred<ExitIpInfo?>> {
+        if (suspendedProfiles.isEmpty() || maxCount <= 0 || precheckCacheTtlMs <= 0L) {
+            return emptyList()
+        }
+        val launched = mutableListOf<Deferred<ExitIpInfo?>>()
+        val now = clock()
+        for (profile in suspendedProfiles.take(maxCount)) {
+            val prevAttempt = lastPrewarmAttemptAtMs[profile.id]
+            if (prevAttempt != null && (now - prevAttempt) in 0L until prewarmMinIntervalMs) {
+                continue
+            }
+            val endpoint = resolveExistingEndpointReadOnly(profile) ?: continue
+            if (!endpoint.isValid) continue
+
+            val startEpoch = networkEpoch.get()
+            val startGen = profileMutationGen(profile.id)
+            val key = buildPrecheckCacheKey(profile.id, endpoint, profile.proxyBinding.checkChannel, startEpoch)
+            if (getFreshPrecheckCache(key, now) != null) continue
+            if (inFlightPrewarms.containsKey(key)) continue
+
+            lastPrewarmAttemptAtMs[profile.id] = now
+            lateinit var deferred: Deferred<ExitIpInfo?>
+            deferred = scope.async(start = CoroutineStart.LAZY) {
+                try {
+                    val info = runCatching {
+                        endpointChecker(endpoint, profile.proxyBinding.checkChannel)
+                    }.getOrNull()
+                    if (info != null && info.isSuccess) {
+                        storePrecheckCacheIfUnchanged(key, startEpoch, startGen, info)
+                        info
+                    } else {
+                        null
+                    }
+                } finally {
+                    inFlightPrewarms.remove(key, deferred)
+                }
+            }
+            if (inFlightPrewarms.putIfAbsent(key, deferred) == null) {
+                deferred.start()
+                launched.add(deferred)
+            } else {
+                deferred.cancel()
+            }
+        }
+        return launched
+    }
+
     // Callback notified when a browser slot shuts down
     @Volatile
     var onSlotReleased: ((profileId: String, slotIndex: Int) -> Unit)? = null
 
+    @Volatile
+    internal var onSlotReleasedWithSeq: ((profileId: String, slotIndex: Int, launchSeq: Long) -> Unit)? = null
+
+    // Hard guard wired by BrowserSlotManager: returns true if profile is ACTIVE or SUSPENDED in workspace
+    @Volatile
+    var isProfileOpenInWorkspace: ((profileId: String) -> Boolean)? = null
+
+    // Multi-container IPC callbacks wired by BrowserSlotManager
+    @Volatile
+    var onListContainers: ((currentProfileId: String) -> ContainerListResponse)? = null
+
+    @Volatile
+    var onWorkspaceClose: ((profileId: String) -> ControlActionResponse)? = null
+
+    @Volatile
+    var onSwitchContainer: ((targetProfileId: String, forceCloseConflictId: String?) -> ControlActionResponse)? = null
+
+    @Volatile
+    var getWorkspaceCount: (() -> Int)? = null
+
+    fun canRotateProfileIp(profile: BrowserProfile): Boolean =
+        canRotateProfileIp(profile, repository)
+
+    fun hasActiveTunnel(profileId: String): Boolean = sessions.containsKey(profileId)
+
+    fun activeTunnelCount(): Int = sessions.size
+
     @Synchronized
     fun ensureControlServerStarted(): Int {
-        controlServer?.let { if (it.port > 0) return it.port }
+        controlServer?.let { if (it.isRunning && it.port > 0) return it.port }
         val srv = ProxyControlServer(
             authToken = controlToken,
             onStatus = { pid -> buildControlStatus(pid, updatedPayload = null) },
             onRotate = { pid ->
                 runBlocking {
-                    rotateActiveProfileIp(pid)
+                    rotateClosedProfileIp(pid)
                 }
             },
             onSaveCookies = { pid, cookiesJson ->
@@ -110,8 +416,21 @@ class ProxyManager(private val repository: ProfileRepository) {
                 true
             },
             onSlotClosed = { pid, slot ->
-                stopTunnel(pid)
-                onSlotReleased?.invoke(pid, slot)
+                val handler = onSlotReleased
+                if (handler != null) {
+                    handler.invoke(pid, slot)
+                } else {
+                    stopTunnel(pid)
+                }
+            },
+            onSlotClosedWithSeq = { pid, slot, launchSeq ->
+                val seqHandler = onSlotReleasedWithSeq
+                val legacyHandler = onSlotReleased
+                when {
+                    seqHandler != null -> seqHandler.invoke(pid, slot, launchSeq)
+                    legacyHandler != null -> legacyHandler.invoke(pid, slot)
+                    else -> stopTunnel(pid)
+                }
             },
             onSaveBookmarks = { pid, bookmarksJson ->
                 val p = repository.getProfile(pid) ?: return@ProxyControlServer false
@@ -122,6 +441,18 @@ class ProxyManager(private val repository: ProfileRepository) {
                 repository.saveProfile(p.copy(customBookmarks = normalized))
                 appendLog(p.name, "已同步自定义书签 (${normalized.size} 条)")
                 true
+            },
+            onListContainers = { currentId ->
+                onListContainers?.invoke(currentId)
+                    ?: ContainerListResponse(ok = false, currentProfileId = currentId, lastError = "容器工作台未就绪")
+            },
+            onWorkspaceClose = { pid ->
+                onWorkspaceClose?.invoke(pid)
+                    ?: ControlActionResponse(ok = false, profileId = pid, lastError = "容器工作台未就绪")
+            },
+            onSwitchContainer = { targetId, forceCloseConflictId ->
+                onSwitchContainer?.invoke(targetId, forceCloseConflictId)
+                    ?: ControlActionResponse(ok = false, profileId = targetId, lastError = "容器工作台未就绪")
             }
         )
         val p = srv.start()
@@ -131,11 +462,23 @@ class ProxyManager(private val repository: ProfileRepository) {
         return p
     }
 
-    private var tickerStarted = false
+    @Synchronized
+    fun stopControlServerIfIdle(): Boolean {
+        if (sessions.isNotEmpty()) return false
+        val srv = controlServer ?: return false
+        controlServer = null
+        srv.stop()
+        metricsTickerJob?.cancel()
+        metricsTickerJob = null
+        cancelAllPrewarms()
+        refreshSnapshot()
+        return true
+    }
+
+    private var metricsTickerJob: Job? = null
     private fun startMetricsTicker() {
-        if (tickerStarted) return
-        tickerStarted = true
-        scope.launch {
+        if (metricsTickerJob?.isActive == true) return
+        metricsTickerJob = scope.launch {
             while (isActive) {
                 delay(2000)
                 if (sessions.isNotEmpty()) {
@@ -147,77 +490,136 @@ class ProxyManager(private val repository: ProfileRepository) {
 
     /**
      * Resolves a profile's upstream proxy endpoint according to its binding mode.
+     *
+     * By default ([forceRotateDynamic] = false), launch/check resolution strictly preserves
+     * sticky sessions, per-profile `POOL_NODE` overrides, and per-profile `DYNAMIC_API_POOL`
+     * `pinnedEndpoint` values (ignoring legacy `autoRotateOnLaunch = true`) so closed-state
+     * rotated IPs and suspended container IPs never mutate unexpectedly on launch.
      */
     suspend fun resolveEndpoint(
         profile: BrowserProfile,
         forceRotateDynamic: Boolean = false
     ): Result<ResolvedProxyEndpoint> {
+        if (forceRotateDynamic) {
+            invalidatePrecheckCache(profile.id)
+        }
         val b = profile.proxyBinding
         return when (b.mode) {
             ProxyBindingMode.DIRECT -> Result.success(
                 ResolvedProxyEndpoint(isDirect = true, sourceLabel = "直连")
             )
             ProxyBindingMode.MANUAL -> {
+                if (b.host.isBlank() || b.port !in 1..65535) {
+                    return Result.failure(IllegalStateException("手动代理 Host 或端口未填写"))
+                }
                 var effectiveUser = b.username
                 var effectivePass = b.password
                 if (forceRotateDynamic) {
                     if (b.refreshUrl.isNotBlank()) {
-                        DynamicIpFetcher.triggerRefreshWebhook(b.refreshUrl)
+                        val hook = refreshWebhookTrigger(b.refreshUrl)
+                        if (hook.isFailure) {
+                            return Result.failure(
+                                hook.exceptionOrNull() ?: IllegalStateException("换 IP Webhook 调用失败")
+                            )
+                        }
                     } else if (ProxyParser.hasEmbeddedSessionToken(effectiveUser, effectivePass)) {
-                        val (newU, newP, rotated) = ProxyParser.rotateEmbeddedSession(effectiveUser, effectivePass)
+                        val (newU, newP, rotated) = rotateEmbeddedSessionDistinct(effectiveUser, effectivePass)
                         if (rotated) {
                             effectiveUser = newU
                             effectivePass = newP
-                            repository.saveProfile(
-                                profile.copy(proxyBinding = b.copy(username = newU, password = newP))
-                            )
+                            persistBindingPatchIfSaved(
+                                profileId = profile.id,
+                                expectedMode = ProxyBindingMode.MANUAL,
+                                matches = { persisted ->
+                                    persisted.host == b.host && persisted.port == b.port
+                                }
+                            ) { persisted ->
+                                persisted.copy(username = newU, password = newP)
+                            }
                         }
                     }
                 }
-                if (b.host.isBlank() || b.port !in 1..65535) {
-                    Result.failure(IllegalStateException("手动代理 Host 或端口未填写"))
-                } else {
-                    Result.success(
-                        ResolvedProxyEndpoint(
-                            protocol = b.protocol,
-                            host = b.host.trim(),
-                            port = b.port,
-                            username = effectiveUser,
-                            password = effectivePass,
-                            refreshUrl = b.refreshUrl,
-                            isDirect = false,
-                            sourceLabel = "手动:${b.host}:${b.port}"
-                        )
+                Result.success(
+                    ResolvedProxyEndpoint(
+                        protocol = b.protocol,
+                        host = b.host.trim(),
+                        port = b.port,
+                        username = effectiveUser,
+                        password = effectivePass,
+                        refreshUrl = b.refreshUrl,
+                        isDirect = false,
+                        sourceLabel = "手动:${b.host}:${b.port}"
                     )
-                }
+                )
             }
             ProxyBindingMode.POOL_NODE -> {
-                var node = repository.getProxyNode(b.poolNodeId)
+                val node = repository.getProxyNode(b.poolNodeId)
                     ?: return Result.failure(IllegalStateException("绑定的代理池节点不存在"))
+                var (effectiveUser, effectivePass) = resolveEffectivePoolCredentials(b, node)
                 if (forceRotateDynamic) {
                     if (node.refreshUrl.isNotBlank()) {
-                        DynamicIpFetcher.triggerRefreshWebhook(node.refreshUrl)
-                    } else if (ProxyParser.hasEmbeddedSessionToken(node.username, node.password)) {
-                        val (newU, newP, rotated) = ProxyParser.rotateEmbeddedSession(node.username, node.password)
+                        val hook = refreshWebhookTrigger(node.refreshUrl)
+                        if (hook.isFailure) {
+                            return Result.failure(
+                                hook.exceptionOrNull() ?: IllegalStateException("换 IP Webhook 调用失败")
+                            )
+                        }
+                    } else if (ProxyParser.hasEmbeddedSessionToken(effectiveUser, effectivePass)) {
+                        val (newU, newP, rotated) = rotateEmbeddedSessionDistinct(
+                            effectiveUser,
+                            effectivePass,
+                            avoidUser = node.username,
+                            avoidPass = node.password
+                        )
                         if (rotated) {
-                            node = node.copy(username = newU, password = newP)
-                            repository.saveProxyNode(node)
+                            val overrideUser = if (ProxyParser.hasEmbeddedSessionToken(effectiveUser, "")) newU else ""
+                            val overridePass = if (ProxyParser.hasEmbeddedSessionToken("", effectivePass)) newP else ""
+                            effectiveUser = newU
+                            effectivePass = newP
+                            persistBindingPatchIfSaved(
+                                profileId = profile.id,
+                                expectedMode = ProxyBindingMode.POOL_NODE,
+                                matches = { persisted -> persisted.poolNodeId == node.id }
+                            ) { persisted ->
+                                persisted.copy(
+                                    poolSessionOverrideUser = overrideUser,
+                                    poolSessionOverridePass = overridePass,
+                                    poolSessionOverrideNodeId = node.id
+                                )
+                            }
                         }
                     }
                 }
-                Result.success(node.toEndpoint())
+                Result.success(node.toEndpoint().copy(username = effectiveUser, password = effectivePass))
             }
             ProxyBindingMode.DYNAMIC_TEMPLATE -> {
                 val tpl = repository.getDynamicTemplate(b.dynamicTemplateId)
                     ?: return Result.failure(IllegalStateException("绑定的动态住宅模板不存在"))
-                val needNewSession = forceRotateDynamic || b.templateSessionMode == SessionRotationMode.PER_LAUNCH
+                val needNewSession = forceRotateDynamic || b.templateSessionId.isBlank()
                 var effectiveBinding = b
                 if (needNewSession) {
-                    val newSession = generateSessionToken(10)
+                    var newSession = generateSessionToken(10)
+                    if (newSession == b.templateSessionId) {
+                        newSession = generateSessionToken(10)
+                    }
                     effectiveBinding = b.copy(templateSessionId = newSession)
-                    repository.saveProfile(profile.copy(proxyBinding = effectiveBinding))
+                    persistBindingPatchIfSaved(
+                        profileId = profile.id,
+                        expectedMode = ProxyBindingMode.DYNAMIC_TEMPLATE,
+                        matches = { persisted ->
+                            persisted.dynamicTemplateId == b.dynamicTemplateId &&
+                                (forceRotateDynamic || persisted.templateSessionId.isBlank())
+                        }
+                    ) { persisted ->
+                        persisted.copy(templateSessionId = newSession)
+                    }
                 }
-                val ep = ProxyParser.buildFromDynamicTemplate(tpl, effectiveBinding, forceNewSession = false)
+                val ep = ProxyParser.buildFromDynamicTemplate(
+                    template = tpl,
+                    binding = effectiveBinding,
+                    forceNewSession = false,
+                    lockSession = true
+                )
                 if (!ep.isValid) {
                     Result.failure(IllegalStateException("动态住宅模板缺少主机地址或端口"))
                 } else {
@@ -227,21 +629,32 @@ class ProxyManager(private val repository: ProfileRepository) {
             ProxyBindingMode.DYNAMIC_API_POOL -> {
                 val pool = repository.getDynamicApiPool(b.dynamicApiPoolId)
                     ?: return Result.failure(IllegalStateException("绑定的动态 API 提取池不存在"))
-                val cached = pool.lastFetchedEndpoint
-                val now = System.currentTimeMillis()
-                val cacheValid = !forceRotateDynamic &&
-                    !b.autoRotateOnLaunch &&
-                    cached != null &&
-                    cached.isValid &&
-                    (cached.expiresAt == 0L || cached.expiresAt > now + 10_000L)
-
-                if (cacheValid) {
-                    Result.success(cached!!)
+                val pinnedMatchesPool = b.pinnedEndpointPoolId.isBlank() || b.pinnedEndpointPoolId == pool.id
+                val pinned = if (pinnedMatchesPool) b.pinnedEndpoint else null
+                val now = clock()
+                if (pinned != null &&
+                    !forceRotateDynamic &&
+                    pinned.isValid &&
+                    (pinned.expiresAt == 0L || pinned.expiresAt > now + 10_000L)
+                ) {
+                    Result.success(pinned)
                 } else {
-                    val fetched = DynamicIpFetcher.fetchFromApiPool(pool)
+                    val fetched = apiPoolFetcher(pool)
                     fetched.onSuccess { ep ->
+                        // Patch ONLY already-persisted profiles bound to this pool; NEVER save unsaved editor drafts!
+                        persistBindingPatchIfSaved(
+                            profileId = profile.id,
+                            expectedMode = ProxyBindingMode.DYNAMIC_API_POOL,
+                            matches = { persisted -> persisted.dynamicApiPoolId == pool.id }
+                        ) { persisted ->
+                            persisted.copy(
+                                pinnedEndpoint = ep,
+                                pinnedEndpointPoolId = pool.id
+                            )
+                        }
+                        // Record health metadata only; NEVER overwrite shared lastFetchedEndpoint for sibling profiles
                         repository.saveDynamicApiPool(
-                            pool.copy(lastFetchedEndpoint = ep, lastFetchedAt = now, lastError = null)
+                            pool.copy(lastFetchedAt = now, lastError = null)
                         )
                     }.onFailure { err ->
                         repository.saveDynamicApiPool(pool.copy(lastError = err.message))
@@ -252,13 +665,34 @@ class ProxyManager(private val repository: ProfileRepository) {
         }
     }
 
+    private fun persistBindingPatchIfSaved(
+        profileId: String,
+        expectedMode: ProxyBindingMode,
+        matches: (ProfileProxyBinding) -> Boolean = { true },
+        patch: (ProfileProxyBinding) -> ProfileProxyBinding
+    ) {
+        val persisted = repository.getProfile(profileId) ?: return
+        if (persisted.proxyBinding.mode != expectedMode) return
+        if (!matches(persisted.proxyBinding)) return
+        repository.saveProfile(
+            persisted.copy(proxyBinding = patch(persisted.proxyBinding))
+        )
+    }
+
     /**
      * Prepares and starts a per-profile local SOCKS5 proxy tunnel before launching GeckoView.
      * Also verifies exit IP to populate Timezone/Geo/Language auto-matching.
+     *
+     * Does NOT auto-rotate on launch by default so closed-state rotated IPs and suspended
+     * container sticky sessions remain locked and never trip `stopOpenOnIpChange`.
+     * When [persistExitIp] is false, callers (such as [BrowserSlotManager]) defer writing
+     * `lastExitIp` until startup IP/region/collision guards have all passed.
      */
     suspend fun prepareProfileTunnel(
         profile: BrowserProfile,
-        slotIndex: Int
+        slotIndex: Int,
+        forceRotateDynamic: Boolean = false,
+        persistExitIp: Boolean = true
     ): Pair<Int, ExitIpInfo?> {
         ensureControlServerStarted()
         val existing = sessions[profile.id]
@@ -269,7 +703,7 @@ class ProxyManager(private val repository: ProfileRepository) {
             return existing.server.localPort to existing.exitIp
         }
 
-        val resolved = resolveEndpoint(profile, forceRotateDynamic = profile.proxyBinding.autoRotateOnLaunch)
+        val resolved = resolveEndpoint(profile, forceRotateDynamic = forceRotateDynamic)
         val endpoint = resolved.getOrElse { err ->
             appendLog(profile.name, "代理初始化失败（Kill Switch 保护中）: ${err.message}", isError = true)
             ResolvedProxyEndpoint(isDirect = false, host = "", port = 0, sourceLabel = "未就绪")
@@ -284,12 +718,33 @@ class ProxyManager(private val repository: ProfileRepository) {
         val localPort = server.start()
 
         val exitInfo = if (endpoint.isValid) {
-            val info = ProxyChecker.checkEndpoint(endpoint, profile.proxyBinding.checkChannel)
-            if (info.isSuccess) {
-                repository.updateProfileExitIp(profile.id, info)
-                appendLog(profile.name, "隧道就绪 :$localPort -> ${info.ip} (${info.countryCode} ${info.city}, ${info.latencyMs}ms)")
+            val cacheEpoch = networkEpoch.get()
+            val cacheGen = profileMutationGen(profile.id)
+            val cacheKey = buildPrecheckCacheKey(profile.id, endpoint, profile.proxyBinding.checkChannel, cacheEpoch)
+            val cached = if (!forceRotateDynamic) getFreshPrecheckCache(cacheKey, clock()) else null
+            val info = if (cached != null) {
+                appendLog(profile.name, "命中预检缓存 :$localPort -> ${cached.ip} (${cached.countryCode} ${cached.city})")
+                cached
             } else {
-                appendLog(profile.name, "出口IP检测失败: ${info.error}", isError = true)
+                val coalesced = if (!forceRotateDynamic) {
+                    awaitCoalescedPrewarm(cacheKey, cacheEpoch, cacheGen)
+                } else null
+                if (coalesced != null) {
+                    appendLog(profile.name, "复用进行中预检 :$localPort -> ${coalesced.ip} (${coalesced.countryCode} ${coalesced.city})")
+                    coalesced
+                } else {
+                    val checked = endpointChecker(endpoint, profile.proxyBinding.checkChannel)
+                    if (checked.isSuccess) {
+                        storePrecheckCacheIfUnchanged(cacheKey, cacheEpoch, cacheGen, checked)
+                        appendLog(profile.name, "隧道就绪 :$localPort -> ${checked.ip} (${checked.countryCode} ${checked.city}, ${checked.latencyMs}ms)")
+                    } else {
+                        appendLog(profile.name, "出口IP检测失败: ${checked.error}", isError = true)
+                    }
+                    checked
+                }
+            }
+            if (info.isSuccess && persistExitIp) {
+                repository.updateProfileExitIp(profile.id, info)
             }
             info
         } else {
@@ -309,72 +764,370 @@ class ProxyManager(private val repository: ProfileRepository) {
         return localPort to exitInfo
     }
 
+    /**
+     * Runtime periodic IP rotation is intentionally disabled to prevent mid-session IP jumps
+     * and risk-control bans. `autoRotateIntervalSec` is retained in the schema for compatibility.
+     */
+    @Suppress("UNUSED_PARAMETER")
     private fun scheduleAutoRotationIfNeeded(profile: BrowserProfile, session: ProfileTunnelSession) {
         session.autoRotateJob?.cancel()
-        val intervalSec = profile.proxyBinding.autoRotateIntervalSec
-        val isDynamicCapable = profile.proxyBinding.mode in setOf(
-            ProxyBindingMode.DYNAMIC_API_POOL,
-            ProxyBindingMode.DYNAMIC_TEMPLATE
-        ) || profile.proxyBinding.refreshUrl.isNotBlank()
-
-        if (intervalSec >= 30 && isDynamicCapable) {
-            session.nextAutoRotateAt = System.currentTimeMillis() + intervalSec * 1000L
-            session.autoRotateJob = scope.launch {
-                while (isActive && sessions.containsKey(profile.id)) {
-                    delay(intervalSec * 1000L)
-                    if (!sessions.containsKey(profile.id)) break
-                    rotateActiveProfileIp(profile.id)
-                    session.nextAutoRotateAt = System.currentTimeMillis() + intervalSec * 1000L
-                    refreshSnapshot()
-                }
-            }
-        } else {
-            session.nextAutoRotateAt = 0L
-        }
+        session.autoRotateJob = null
+        session.nextAutoRotateAt = 0L
     }
 
     /**
-     * Hot-swaps the active dynamic IP for a running (or idle) profile without restarting the browser.
+     * Backward-compatible entry point delegating to [rotateClosedProfileIp].
+     * Strictly rejects ACTIVE or SUSPENDED containers.
      */
-    suspend fun rotateActiveProfileIp(profileId: String): ControlStatusResponse {
+    suspend fun rotateActiveProfileIp(profileId: String): ControlStatusResponse =
+        rotateClosedProfileIp(profileId)
+
+    /**
+     * Rotates the upstream dynamic IP for a strictly CLOSED container.
+     *
+     * Guarantees:
+     * 1. Rejects any container that is ACTIVE or SUSPENDED in the workspace (or has a live tunnel).
+     * 2. Rejects DIRECT and static proxy nodes cleanly instead of fake-succeeding.
+     * 3. Never mutates shared `ProxyNode` records or sibling profiles' `DYNAMIC_API_POOL` endpoints.
+     * 4. Verifies connectivity (and webhook IP change with 1 retry) BEFORE persisting to SQLite.
+     */
+    suspend fun rotateClosedProfileIp(profileId: String): ControlStatusResponse {
         val mutex = rotateMutexes.computeIfAbsent(profileId) { Mutex() }
         return mutex.withLock {
             val profile = repository.getProfile(profileId)
                 ?: return@withLock ControlStatusResponse(ok = false, profileId = profileId, lastError = "环境不存在")
 
-            val resolved = resolveEndpoint(profile, forceRotateDynamic = true)
-            if (resolved.isFailure) {
-                val err = resolved.exceptionOrNull()?.message ?: "提取动态 IP 失败"
-                appendLog(profile.name, "切换动态 IP 失败: $err", isError = true)
-                return@withLock buildControlStatus(profileId, updatedPayload = null).copy(ok = false, lastError = err)
-            }
-
-            val newEndpoint = resolved.getOrThrow()
-            val session = sessions[profileId]
-            session?.server?.swapUpstream(newEndpoint, dropExistingConnections = true)
-
-            val exitIp = ProxyChecker.checkEndpoint(newEndpoint, profile.proxyBinding.checkChannel)
-            if (exitIp.isSuccess) {
-                session?.exitIp = exitIp
-                repository.updateProfileExitIp(profileId, exitIp)
-                appendLog(
-                    profile.name,
-                    "已热切换动态 IP -> ${exitIp.ip} (${exitIp.countryCode} ${exitIp.city}, ${exitIp.latencyMs}ms)"
+            // 1. Hard guard: strictly forbid IP rotation while container is ACTIVE or SUSPENDED
+            val openInWorkspace = isProfileOpenInWorkspace?.invoke(profileId) ?: false
+            if (openInWorkspace || sessions.containsKey(profileId)) {
+                val err = "容器处于运行或挂起状态，IP 已锁定；请先关闭容器后再切换 IP"
+                appendLog(profile.name, "已拦截换 IP：$err", isError = true)
+                return@withLock buildControlStatus(profileId, updatedPayload = null).copy(
+                    ok = false,
+                    lastError = err
                 )
-            } else {
-                appendLog(profile.name, "新动态 IP 连通性检测失败: ${exitIp.error}", isError = true)
             }
 
-            val latestProfile = repository.getProfile(profileId) ?: profile
-            val localPort = session?.server?.localPort ?: -1
-            val payload = buildRuntimePayload(latestProfile, exitIp.takeIf { it.isSuccess }, localPort)
+            // 2. Capability check: reject DIRECT and static proxy modes cleanly
+            if (!canRotateProfileIp(profile)) {
+                val err = when (profile.proxyBinding.mode) {
+                    ProxyBindingMode.DIRECT -> "直连模式不支持一键换 IP"
+                    ProxyBindingMode.MANUAL, ProxyBindingMode.POOL_NODE ->
+                        "静态代理节点不支持一键换 IP，请在操作菜单中更换代理节点"
+                    else -> "当前代理配置不支持一键换 IP"
+                }
+                appendLog(profile.name, "无法换 IP：$err", isError = true)
+                return@withLock buildControlStatus(profileId, updatedPayload = null).copy(
+                    ok = false,
+                    lastError = err
+                )
+            }
+
+            // 3. Build candidate rotated endpoint WITHOUT persisting credentials yet
+            invalidatePrecheckCache(profileId)
+            val candidateResult = buildClosedRotationCandidate(profile)
+            if (candidateResult.isFailure) {
+                val err = candidateResult.exceptionOrNull()?.message ?: "提取动态 IP 失败"
+                appendLog(profile.name, "换 IP 失败: $err", isError = true)
+                return@withLock buildControlStatus(profileId, updatedPayload = null).copy(
+                    ok = false,
+                    lastError = err
+                )
+            }
+            val candidate = candidateResult.getOrThrow()
+
+            // 4. Verify connectivity BEFORE persisting to SQLite
+            if (candidate.usedWebhook && webhookPostDelayMs > 0L) {
+                delay(webhookPostDelayMs)
+            }
+            var exitIp = endpointChecker(candidate.endpoint, profile.proxyBinding.checkChannel)
+
+            val needWebhookRetry = candidate.usedWebhook && (
+                !exitIp.isSuccess ||
+                    (candidate.previousIp.isNotBlank() && exitIp.ip.trim() == candidate.previousIp.trim())
+                )
+            if (needWebhookRetry) {
+                if (webhookRetryDelayMs > 0L) {
+                    delay(webhookRetryDelayMs)
+                }
+                exitIp = endpointChecker(candidate.endpoint, profile.proxyBinding.checkChannel)
+                if (exitIp.isSuccess &&
+                    candidate.previousIp.isNotBlank() &&
+                    exitIp.ip.trim() == candidate.previousIp.trim()
+                ) {
+                    val err = "换 IP 接口已调用，但出口 IP 仍为 ${exitIp.ip}（请稍后重试或检查节点冷却时间）"
+                    appendLog(profile.name, err, isError = true)
+                    refreshSnapshot()
+                    return@withLock buildControlStatus(profileId, updatedPayload = null).copy(
+                        ok = false,
+                        exitIp = exitIp.ip,
+                        countryCode = exitIp.countryCode,
+                        city = exitIp.city,
+                        lastError = err
+                    )
+                }
+            }
+
+            if (!exitIp.isSuccess) {
+                val err = exitIp.error ?: "新动态 IP 连通性检测失败"
+                appendLog(profile.name, "新动态 IP 检测失败（已保留原凭证）: $err", isError = true)
+                refreshSnapshot()
+                return@withLock buildControlStatus(profileId, updatedPayload = null).copy(
+                    ok = false,
+                    lastError = err
+                )
+            }
+
+            // 5. Re-verify invariants before persisting (guards against mid-flight container open,
+            //    profile deletion, or proxy-mode change while network verification was running!)
+            val latestProfile = repository.getProfile(profileId)
+            if (latestProfile == null) {
+                val err = "环境已不存在，已放弃写入新 IP"
+                appendLog(profile.name, err, isError = true)
+                refreshSnapshot()
+                return@withLock ControlStatusResponse(ok = false, profileId = profileId, lastError = err)
+            }
+            val openNow = isProfileOpenInWorkspace?.invoke(profileId) ?: false
+            if (openNow || sessions.containsKey(profileId)) {
+                val err = "检测期间容器已启动，已放弃切换 IP 以保持当前会话 IP 锁定"
+                appendLog(latestProfile.name, err, isError = true)
+                refreshSnapshot()
+                return@withLock buildControlStatus(profileId, updatedPayload = null).copy(
+                    ok = false,
+                    lastError = err
+                )
+            }
+            if (latestProfile.proxyBinding.mode != candidate.expectedMode) {
+                val err = "检测期间代理模式已变更，已放弃写入旧模式凭证"
+                appendLog(latestProfile.name, err, isError = true)
+                refreshSnapshot()
+                return@withLock buildControlStatus(profileId, updatedPayload = null).copy(
+                    ok = false,
+                    lastError = err
+                )
+            }
+
+            val persistedProfile = latestProfile.copy(
+                proxyBinding = candidate.applyBindingPatch(latestProfile.proxyBinding).copy(lastExitIp = exitIp)
+            )
+            repository.saveProfile(persistedProfile)
+            invalidatePrecheckCache(profileId)
+            candidate.fetchedApiPool?.let { pool ->
+                val latestPool = repository.getDynamicApiPool(pool.id) ?: pool
+                repository.saveDynamicApiPool(latestPool.copy(lastFetchedAt = clock(), lastError = null))
+            }
+            appendLog(
+                persistedProfile.name,
+                "已关闭态切换 IP -> ${exitIp.ip} (${exitIp.countryCode} ${exitIp.city}, ${exitIp.latencyMs}ms)"
+            )
+
+            val payload = buildRuntimePayload(persistedProfile, exitIp, -1)
             refreshSnapshot()
 
             buildControlStatus(profileId, updatedPayload = json.encodeToString(payload)).copy(
-                ok = exitIp.isSuccess,
-                lastError = exitIp.error
+                ok = true,
+                lastError = null
             )
         }
+    }
+
+    private suspend fun buildClosedRotationCandidate(profile: BrowserProfile): Result<RotationCandidate> {
+        val b = profile.proxyBinding
+        val previousIp = b.lastExitIp?.takeIf { it.isSuccess }?.ip?.trim().orEmpty()
+        return when (b.mode) {
+            ProxyBindingMode.DIRECT ->
+                Result.failure(IllegalStateException("直连模式不支持一键换 IP"))
+
+            ProxyBindingMode.MANUAL -> {
+                if (b.host.isBlank() || b.port !in 1..65535) {
+                    return Result.failure(IllegalStateException("手动代理 Host 或端口未填写"))
+                }
+                when {
+                    b.refreshUrl.isNotBlank() -> {
+                        val hook = refreshWebhookTrigger(b.refreshUrl)
+                        if (hook.isFailure) {
+                            return Result.failure(
+                                hook.exceptionOrNull() ?: IllegalStateException("换 IP Webhook 调用失败")
+                            )
+                        }
+                        val ep = ResolvedProxyEndpoint(
+                            protocol = b.protocol,
+                            host = b.host.trim(),
+                            port = b.port,
+                            username = b.username,
+                            password = b.password,
+                            refreshUrl = b.refreshUrl,
+                            isDirect = false,
+                            sourceLabel = "手动:${b.host}:${b.port}"
+                        )
+                        Result.success(
+                            RotationCandidate(
+                                endpoint = ep,
+                                expectedMode = ProxyBindingMode.MANUAL,
+                                applyBindingPatch = { latest -> latest },
+                                usedWebhook = true,
+                                previousIp = previousIp
+                            )
+                        )
+                    }
+                    ProxyParser.hasEmbeddedSessionToken(b.username, b.password) -> {
+                        val (newU, newP, rotated) = rotateEmbeddedSessionDistinct(b.username, b.password)
+                        if (!rotated) {
+                            return Result.failure(IllegalStateException("未能生成新的动态会话凭证"))
+                        }
+                        val ep = ResolvedProxyEndpoint(
+                            protocol = b.protocol,
+                            host = b.host.trim(),
+                            port = b.port,
+                            username = newU,
+                            password = newP,
+                            refreshUrl = b.refreshUrl,
+                            isDirect = false,
+                            sourceLabel = "手动:${b.host}:${b.port}"
+                        )
+                        Result.success(
+                            RotationCandidate(
+                                endpoint = ep,
+                                expectedMode = ProxyBindingMode.MANUAL,
+                                applyBindingPatch = { latest -> latest.copy(username = newU, password = newP) }
+                            )
+                        )
+                    }
+                    else -> Result.failure(IllegalStateException("静态手动代理不支持一键换 IP"))
+                }
+            }
+
+            ProxyBindingMode.POOL_NODE -> {
+                val node = repository.getProxyNode(b.poolNodeId)
+                    ?: return Result.failure(IllegalStateException("绑定的代理池节点不存在"))
+                val (currentUser, currentPass) = resolveEffectivePoolCredentials(b, node)
+                when {
+                    node.refreshUrl.isNotBlank() -> {
+                        val hook = refreshWebhookTrigger(node.refreshUrl)
+                        if (hook.isFailure) {
+                            return Result.failure(
+                                hook.exceptionOrNull() ?: IllegalStateException("换 IP Webhook 调用失败")
+                            )
+                        }
+                        val ep = node.toEndpoint().copy(username = currentUser, password = currentPass)
+                        Result.success(
+                            RotationCandidate(
+                                endpoint = ep,
+                                expectedMode = ProxyBindingMode.POOL_NODE,
+                                applyBindingPatch = { latest -> latest },
+                                usedWebhook = true,
+                                previousIp = previousIp
+                            )
+                        )
+                    }
+                    ProxyParser.hasEmbeddedSessionToken(currentUser, currentPass) ||
+                        ProxyParser.hasEmbeddedSessionToken(node.username, node.password) -> {
+                        val seedUser = if (ProxyParser.hasEmbeddedSessionToken(currentUser, currentPass)) currentUser else node.username
+                        val seedPass = if (ProxyParser.hasEmbeddedSessionToken(currentUser, currentPass)) currentPass else node.password
+                        val (newU, newP, rotated) = rotateEmbeddedSessionDistinct(
+                            seedUser,
+                            seedPass,
+                            avoidUser = node.username,
+                            avoidPass = node.password
+                        )
+                        if (!rotated) {
+                            return Result.failure(IllegalStateException("未能生成新的代理池会话凭证"))
+                        }
+                        val overrideUser = if (ProxyParser.hasEmbeddedSessionToken(seedUser, "")) newU else ""
+                        val overridePass = if (ProxyParser.hasEmbeddedSessionToken("", seedPass)) newP else ""
+                        val ep = node.toEndpoint().copy(username = newU, password = newP)
+                        Result.success(
+                            RotationCandidate(
+                                endpoint = ep,
+                                expectedMode = ProxyBindingMode.POOL_NODE,
+                                applyBindingPatch = { latest ->
+                                    latest.copy(
+                                        poolSessionOverrideUser = overrideUser,
+                                        poolSessionOverridePass = overridePass,
+                                        poolSessionOverrideNodeId = node.id
+                                    )
+                                }
+                            )
+                        )
+                    }
+                    else -> Result.failure(IllegalStateException("静态代理池节点不支持一键换 IP"))
+                }
+            }
+
+            ProxyBindingMode.DYNAMIC_TEMPLATE -> {
+                val tpl = repository.getDynamicTemplate(b.dynamicTemplateId)
+                    ?: return Result.failure(IllegalStateException("绑定的动态住宅模板不存在"))
+                var newSession = generateSessionToken(10)
+                if (newSession == b.templateSessionId) {
+                    newSession = generateSessionToken(10)
+                }
+                val candidateBinding = b.copy(templateSessionId = newSession)
+                val ep = ProxyParser.buildFromDynamicTemplate(
+                    template = tpl,
+                    binding = candidateBinding,
+                    forceNewSession = false,
+                    lockSession = true
+                )
+                if (!ep.isValid) {
+                    Result.failure(IllegalStateException("动态住宅模板缺少主机地址或端口"))
+                } else {
+                    Result.success(
+                        RotationCandidate(
+                            endpoint = ep,
+                            expectedMode = ProxyBindingMode.DYNAMIC_TEMPLATE,
+                            applyBindingPatch = { latest -> latest.copy(templateSessionId = newSession) }
+                        )
+                    )
+                }
+            }
+
+            ProxyBindingMode.DYNAMIC_API_POOL -> {
+                val pool = repository.getDynamicApiPool(b.dynamicApiPoolId)
+                    ?: return Result.failure(IllegalStateException("绑定的动态 API 提取池不存在"))
+                val fetched = apiPoolFetcher(pool)
+                if (fetched.isFailure) {
+                    val err = fetched.exceptionOrNull() ?: IllegalStateException("提取动态 API 代理失败")
+                    repository.saveDynamicApiPool(pool.copy(lastError = err.message))
+                    return Result.failure(err)
+                }
+                val ep = fetched.getOrThrow()
+                if (!ep.isValid) {
+                    return Result.failure(IllegalStateException("API 返回的代理地址无效"))
+                }
+                Result.success(
+                    RotationCandidate(
+                        endpoint = ep,
+                        expectedMode = ProxyBindingMode.DYNAMIC_API_POOL,
+                        applyBindingPatch = { latest ->
+                            latest.copy(
+                                pinnedEndpoint = ep,
+                                pinnedEndpointPoolId = pool.id
+                            )
+                        },
+                        fetchedApiPool = pool
+                    )
+                )
+            }
+        }
+    }
+
+    private fun rotateEmbeddedSessionDistinct(
+        username: String,
+        password: String,
+        avoidUser: String? = null,
+        avoidPass: String? = null
+    ): Triple<String, String, Boolean> {
+        var last = ProxyParser.rotateEmbeddedSession(username, password)
+        repeat(8) {
+            if (last.third &&
+                (last.first != username || last.second != password) &&
+                (avoidUser == null || last.first != avoidUser || last.second != avoidPass)
+            ) {
+                return last
+            }
+            last = ProxyParser.rotateEmbeddedSession(username, password)
+        }
+        return last
     }
 
     fun stopTunnel(profileId: String) {
@@ -392,9 +1145,14 @@ class ProxyManager(private val repository: ProfileRepository) {
     }
 
     fun stopAllTunnels() {
+        cancelAllPrewarms()
         sessions.keys.toList().forEach { stopTunnel(it) }
-        controlServer?.stop()
-        controlServer = null
+        synchronized(this) {
+            controlServer?.stop()
+            controlServer = null
+            metricsTickerJob?.cancel()
+            metricsTickerJob = null
+        }
         refreshSnapshot()
     }
 
@@ -465,6 +1223,9 @@ class ProxyManager(private val repository: ProfileRepository) {
         val profile = repository.getProfile(profileId)
         val exit = session?.exitIp ?: profile?.proxyBinding?.lastExitIp
         val traffic = session?.server?.snapshot()
+        val liveWorkspaceCount = getWorkspaceCount?.invoke()
+            ?.coerceAtLeast(if (session != null) 1 else 0)
+            ?: if (session != null) 1 else 0
         return ControlStatusResponse(
             ok = true,
             profileId = profileId,
@@ -481,7 +1242,8 @@ class ProxyManager(private val repository: ProfileRepository) {
             activeConnections = traffic?.activeConnections ?: 0,
             killSwitch = traffic?.killSwitchEnabled ?: (profile?.proxyBinding?.killSwitch ?: true),
             lastError = traffic?.lastError ?: exit?.error,
-            updatedPayloadJson = updatedPayload
+            updatedPayloadJson = updatedPayload,
+            workspaceCount = liveWorkspaceCount
         )
     }
 
@@ -519,5 +1281,81 @@ class ProxyManager(private val repository: ProfileRepository) {
             activeTunnels = tunnels,
             logs = logsCopy
         )
+    }
+
+    companion object {
+        const val DEFAULT_PRECHECK_CACHE_TTL_MS = 25_000L
+        const val DEFAULT_PREWARM_MIN_INTERVAL_MS = 12_000L
+        const val MAX_PREWARM_CONTAINERS = 3
+
+        internal fun computeEndpointSignature(
+            endpoint: ResolvedProxyEndpoint,
+            preProxy: ResolvedProxyEndpoint?
+        ): String {
+            val prePart = preProxy?.takeIf { it.isValid && !it.isDirect }?.let {
+                "${it.protocol.name}:${it.host.trim().lowercase()}:${it.port}:${it.username}:${it.password}"
+            }.orEmpty()
+            return if (endpoint.isDirect) {
+                "DIRECT|pre=$prePart"
+            } else {
+                "${endpoint.protocol.name}|${endpoint.host.trim().lowercase()}|${endpoint.port}|" +
+                    "${endpoint.username}|${endpoint.password}|${endpoint.refreshUrl}|pre=$prePart"
+            }
+        }
+
+        internal fun resolveEffectivePoolCredentials(
+            binding: ProfileProxyBinding,
+            node: ProxyNode
+        ): Pair<String, String> {
+            val overrideMatchesNode = binding.poolSessionOverrideNodeId == node.id ||
+                (binding.poolSessionOverrideNodeId.isBlank() &&
+                    ProxyParser.hasEmbeddedSessionToken(node.username, node.password))
+            val effectiveUser = if (overrideMatchesNode && binding.poolSessionOverrideUser.isNotBlank()) {
+                binding.poolSessionOverrideUser
+            } else {
+                node.username
+            }
+            val effectivePass = if (overrideMatchesNode && binding.poolSessionOverridePass.isNotBlank()) {
+                binding.poolSessionOverridePass
+            } else {
+                node.password
+            }
+            return effectiveUser to effectivePass
+        }
+
+        /**
+         * Returns `true` iff [profile] has a dynamic-capable proxy binding that supports
+         * closed-state one-tap IP rotation.
+         *
+         * - `DIRECT` -> `false`
+         * - `DYNAMIC_TEMPLATE`, `DYNAMIC_API_POOL` -> `true`
+         * - `MANUAL` -> `true` iff `refreshUrl` is non-blank or credentials embed a session token (`-sid-`, `-session-`, etc.)
+         * - `POOL_NODE` -> `true` iff the bound pool node has `refreshUrl` or embeds a session token
+         */
+        fun canRotateProfileIp(
+            profile: BrowserProfile,
+            repository: ProfileRepository
+        ): Boolean = canRotateProfileIp(profile) { nodeId -> repository.getProxyNode(nodeId) }
+
+        fun canRotateProfileIp(
+            profile: BrowserProfile,
+            poolNodeLookup: (String?) -> ProxyNode?
+        ): Boolean {
+            val b = profile.proxyBinding
+            return when (b.mode) {
+                ProxyBindingMode.DIRECT -> false
+                ProxyBindingMode.DYNAMIC_TEMPLATE,
+                ProxyBindingMode.DYNAMIC_API_POOL -> true
+                ProxyBindingMode.MANUAL ->
+                    b.refreshUrl.isNotBlank() || ProxyParser.hasEmbeddedSessionToken(b.username, b.password)
+                ProxyBindingMode.POOL_NODE -> {
+                    val node = poolNodeLookup(b.poolNodeId) ?: return false
+                    val (effUser, effPass) = resolveEffectivePoolCredentials(b, node)
+                    node.refreshUrl.isNotBlank() ||
+                        ProxyParser.hasEmbeddedSessionToken(node.username, node.password) ||
+                        ProxyParser.hasEmbeddedSessionToken(effUser, effPass)
+                }
+            }
+        }
     }
 }
