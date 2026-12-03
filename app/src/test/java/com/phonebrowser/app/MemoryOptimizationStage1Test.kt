@@ -923,7 +923,7 @@ class MemoryOptimizationStage1Test {
             assertFalse("Tunnel must be stopped on LMK demotion", pm.hasActiveTunnel(profA.id))
 
             var ticks = 0
-            while (platform.runningProcesses.isNotEmpty() && ticks < 40) {
+            while ((platform.runningProcesses.isNotEmpty() || tempFile.exists()) && ticks < 80) {
                 delay(15L)
                 ticks++
             }
